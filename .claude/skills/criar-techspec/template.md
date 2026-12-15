@@ -2,9 +2,17 @@
 
 **Spec:** `NNN-<slug>` · **PRD:** [prd.md](prd.md) · **Status:** rascunho | aprovada · **Data:** AAAA-MM-DD
 
+<task>[Uma frase: como a funcionalidade será construída.]</task>
+
 ## 1. Resumo
 
 [A abordagem e as decisões principais, em 1 a 2 parágrafos.]
+
+<requirements>
+
+**Business:** [os RF e RNF do PRD cobertos; o mapeamento fica na coluna "Requisitos" de §2.1 e §5.]
+
+**Technical:** as seções 2 a 9.
 
 ## 2. Arquitetura
 
@@ -77,22 +85,36 @@ Dublês: [quais portas terão fakes].
 | Biblioteca ou ferramenta | Versão | Licença | Por quê |
 |---|---|---|---|
 
-## 9. Decisões e alternativas
+## 9. Arquivos
 
-| Decisão | Alternativa rejeitada | Motivo |
-|---|---|---|
+- **Criados:** [...]
+- **Alterados:** [...]
 
-## 10. Riscos
+</requirements>
 
-| Risco | Mitigação |
-|---|---|
+<critical>
+
+## 10. Restrições
+
+- [O que a implementação NÃO pode fazer: dependência fora de §8, mudança fora de §9, editar código gerado, ...]
 
 ## 11. Conformidade com as regras
 
 | Regra (`.claude/rules/`) | Como é atendida |
 |---|---|
 
-## 12. Arquivos
+</critical>
 
-- **Criados:** [...]
-- **Alterados:** [...]
+<notes>
+
+## 12. Decisões e alternativas
+
+| Decisão | Alternativa rejeitada | Motivo |
+|---|---|---|
+
+## 13. Riscos
+
+| Risco | Mitigação |
+|---|---|
+
+</notes>

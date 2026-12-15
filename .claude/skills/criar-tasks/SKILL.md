@@ -33,6 +33,7 @@ Diretrizes:
 
 - `specs/NNN-<slug>/tasks.md`, seguindo exatamente [tasks-template.md](tasks-template.md), com a **matriz de rastreio**.
 - Um arquivo por task: `specs/NNN-<slug>/tasks/NN-<slug-da-task>.md`, seguindo exatamente [task-template.md](task-template.md). O detalhe técnico **referencia a TechSpec** em vez de copiá-la.
+- Mantenha as tags XML dos templates: `<task>` (uma frase só), `<requirements>` (Business e Technical), `<critical>` (o que a task NÃO pode fazer, obrigatório) e `<notes>`. Deixe uma linha em branco depois de abrir e antes de fechar cada tag, senão o Markdown de dentro não é renderizado.
 
 ### 4. Responder
 
