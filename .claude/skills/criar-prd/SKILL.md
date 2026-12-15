@@ -34,7 +34,7 @@ Cubra, se ainda não estiver claro:
 
 ### 3. Escrever
 
-- Use **exatamente** o template [template.md](template.md).
+- Use **exatamente** o template [template.md](template.md), com as tags XML dele: `<task>` (uma frase só), `<requirements>` (Business e Technical), `<critical>` (fora do escopo e restrições, obrigatório) e `<notes>`. Deixe uma linha em branco depois de abrir e antes de fechar cada tag, senão o Markdown de dentro não é renderizado.
 - Requisitos funcionais **RF-01, RF-02...** e não funcionais **RNF-01...**, cada um verificável.
 - Cada RF tem pelo menos um **critério de aceite em Dado/Quando/Então**. Eles viram, mais tarde, testes e cenários BDD (godog).
 - Sem detalhe de implementação: nada de nome de tabela, biblioteca ou pacote.

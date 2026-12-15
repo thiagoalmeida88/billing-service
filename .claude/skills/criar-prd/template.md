@@ -2,6 +2,8 @@
 
 **Spec:** `NNN-<slug>` · **Status:** rascunho | aprovado · **Data:** AAAA-MM-DD
 
+<task>[Uma frase: o que esta funcionalidade entrega e para quem.]</task>
+
 ## 1. Visão geral
 
 [Problema que resolve, para quem e por que importa. 1 a 2 parágrafos.]
@@ -20,7 +22,9 @@
 
 - Como **[ator]**, quero **[ação]** para **[benefício]**.
 
-## 5. Requisitos funcionais
+<requirements>
+
+## 5. Requisitos funcionais (Business)
 
 ### RF-01: [nome curto]
 
@@ -35,19 +39,28 @@ Cenário: [nome]
   Então [resultado observável]
 ```
 
-## 6. Requisitos não funcionais
+## 6. Regras de negócio (Business)
+
+- **RN-01:** [regra]
+
+## 7. Requisitos não funcionais (Technical)
 
 | ID | Requisito | Como verificar |
 |---|---|---|
 | RNF-01 | [ex.: tempo de resposta, segurança, cobertura] | [teste, ferramenta ou métrica] |
 
-## 7. Regras de negócio
+</requirements>
 
-- **RN-01:** [regra]
+<critical>
 
-## 8. Fora do escopo
+## 8. Fora do escopo e restrições
 
 - [O que esta funcionalidade não faz, e em qual spec futura entra, se entrar]
+- [Restrição que não pode ser violada: ex.: nenhum dado pessoal em log]
+
+</critical>
+
+<notes>
 
 ## 9. Dependências e premissas
 
@@ -56,3 +69,5 @@ Cenário: [nome]
 ## 10. Perguntas em aberto
 
 - [Pergunta, dono e prazo]
+
+</notes>

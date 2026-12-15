@@ -38,7 +38,7 @@ Use **AskUserQuestion** para as decisões técnicas que ainda estão abertas, co
 
 ### 5. Escrever
 
-- Use **exatamente** o template [template.md](template.md).
+- Use **exatamente** o template [template.md](template.md), com as tags XML dele: `<task>` (uma frase só), `<requirements>` (Business e Technical), `<critical>` (restrições e conformidade, obrigatório) e `<notes>` (decisões e riscos). Deixe uma linha em branco depois de abrir e antes de fechar cada tag, senão o Markdown de dentro não é renderizado.
 - Interfaces e tipos em Go, com no máximo 20 linhas por exemplo.
 - Diga **em qual camada** cada componente fica e confira as regras de dependência (`.claude/rules/arquitetura.md`).
 - Seção de conformidade: para cada regra de `.claude/rules/` que se aplica, diga como é atendida. Se houver desvio, justifique.
