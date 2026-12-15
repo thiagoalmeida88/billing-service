@@ -36,6 +36,7 @@ Ao fim desta task, o serviço tem uma imagem de contêiner pequena, que roda sem
   - `api` (depende do `migrate` com `service_completed_successfully`; porta 8080).
 - [ ] 8.4 Segredos **sem valor no repositório**: o Compose usa `${POSTGRES_PASSWORD:?}` e `${JWT_SECRET:?}`, que o desenvolvedor exporta no shell ou num `.env` local (já no `.gitignore`). Documentar no `CLAUDE.md` só os **nomes** das variáveis.
 - [ ] 8.5 `Makefile`: `docker-build`; `run` passa a ser `docker compose up --build`; `smoke` sobe o Compose em segundo plano, espera `GET /v1/ready` = 200 com prazo (`curl --retry` ou laço com limite, sem `sleep` fixo), confere o tamanho da imagem (< 50 MB) e o usuário (não root), e derruba tudo ao fim, mesmo em caso de falha.
+- [ ] 8.6 `README.md`: preencher a seção "Como rodar" (pré-requisitos, **nomes** das variáveis, `make run` e como conferir `/v1/ready`) e atualizar o aviso "Situação atual", que diz que ainda não há código executável.
 
 <critical>
 
@@ -53,6 +54,7 @@ Ao fim desta task, o serviço tem uma imagem de contêiner pequena, que roda sem
 - [ ] Sem essas variáveis, `docker compose up` falha com mensagem clara, e não com um valor padrão (RNF-04)
 - [ ] `make smoke` passa: ready 200, imagem < 50 MB, usuário não root (RF-09, RNF-05)
 - [ ] Nenhum segredo, nem de exemplo, em `compose.yaml`, `Dockerfile` ou `Makefile` (RNF-04)
+- [ ] Seguindo só o "Como rodar" do `README.md`, o ambiente sobe do zero (RF-09)
 - [ ] `make check` passa
 - [ ] Revisão aprovada (`reviews/08.md`)
 
@@ -68,7 +70,7 @@ Esta task não acrescenta testes Go: a verificação é o `make smoke`. A cobert
 ## Arquivos
 
 - **Criar:** `Dockerfile`, `.dockerignore`, `compose.yaml`
-- **Alterar:** `Makefile`, `CLAUDE.md`
+- **Alterar:** `Makefile`, `CLAUDE.md`, `README.md`
 
 <notes>
 

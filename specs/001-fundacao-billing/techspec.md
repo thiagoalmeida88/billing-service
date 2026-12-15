@@ -202,7 +202,7 @@ As versões foram conferidas no proxy de módulos do Go em 14/12/2026, e as assi
 ## 9. Arquivos
 
 - **Criados:** `go.mod`, `Makefile`, `.golangci.yml`, `sonar-project.properties`, `Dockerfile`, `.dockerignore`, `compose.yaml`, `.github/workflows/ci.yml`, `api/{openapi,oapi-codegen}.yaml`, `db/embed.go`, `db/migrations/000001_init.*.sql`, os pacotes Go da §2.1 e os respectivos `_test.go`.
-- **Alterados:** `.gitignore` (`coverage.out`, `.env`, binários), `.claude/rules/api.md` (glob `httpapi`), `.claude/rules/arquitetura.md` (o domínio usa o `uuid` da biblioteca padrão, não o `google/uuid`), `CLAUDE.md` (`make seed` e sqlc passam para a 002; nova linha `make migrate-up`/`migrate-down`).
+- **Alterados:** `.gitignore` (`coverage.out`, `.env`, binários), `.claude/rules/api.md` (glob `httpapi`), `.claude/rules/arquitetura.md` (o domínio usa o `uuid` da biblioteca padrão, não o `google/uuid`), `CLAUDE.md` (`make seed` e sqlc passam para a 002; nova linha `make migrate-up`/`migrate-down`), `README.md` (como rodar e evidência de cobertura).
 
 </requirements>
 

@@ -12,7 +12,7 @@ Ao fim desta task, todo PR para a `main` roda o mesmo `make check` que o desenvo
 
 ## Pré-requisitos (manuais, do dono do repositório)
 
-- [ ] Remoto `origin` no GitHub configurado. Hoje o repositório não tem remoto. O push é feito pelo usuário.
+- [x] Remoto `origin` no GitHub configurado. O push é feito pelo usuário.
 - [ ] Projeto criado no SonarCloud, com a análise automática **desligada** (a análise vem do CI).
 - [ ] Segredo `SONAR_TOKEN` cadastrado no repositório do GitHub.
 
@@ -42,6 +42,7 @@ Ao fim desta task, todo PR para a `main` roda o mesmo `make check` que o desenvo
   - Job `image` (depende do `check`): gera `POSTGRES_PASSWORD` e `JWT_SECRET` aleatórios no próprio passo (`openssl rand -hex 32`) e roda `make smoke`.
 - [ ] 9.3 Fixar cada action por **SHA do commit**, com a versão num comentário (TechSpec §8). Obter o SHA com `gh api repos/<owner>/<action>/git/ref/tags/<versão>`.
 - [ ] 9.4 Instruções para o dono: proteger a `main` com PR obrigatório e os checks `check`, `sonar` e `image` como exigidos (RNF-10 do enunciado). Registrar nas notas que isso foi feito.
+- [ ] 9.5 `README.md`: criar a seção "Qualidade" com os badges do CI, do quality gate e da cobertura, e o link do projeto no SonarCloud. É a evidência de cobertura que o enunciado pede (p.5).
 
 <critical>
 
@@ -61,6 +62,7 @@ Ao fim desta task, todo PR para a `main` roda o mesmo `make check` que o desenvo
 - [ ] O job `image` falha se a imagem passar de 50 MB (RNF-05)
 - [ ] Nenhum segredo no workflow; só `secrets.SONAR_TOKEN` e valores gerados na hora (RNF-04)
 - [ ] Proteção da `main` configurada pelo dono (manual)
+- [ ] O `README.md` mostra a cobertura, com link para o SonarCloud (RNF-02)
 - [ ] `make check` passa
 - [ ] Revisão aprovada (`reviews/09.md`)
 
@@ -77,7 +79,7 @@ Antes de abrir o PR, dá para validar o YAML localmente com o `actionlint`, se e
 ## Arquivos
 
 - **Criar:** `.github/workflows/ci.yml`, `sonar-project.properties`
-- **Alterar:** —
+- **Alterar:** `README.md`
 
 <notes>
 
