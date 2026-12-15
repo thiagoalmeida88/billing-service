@@ -1,0 +1,61 @@
+# billing-service
+
+Microsserviço de **orçamento e pagamento** da oficina mecânica (FIAP, Tech Challenge Fase 4). Faz parte de uma SAGA coreografada com o OS Service e o serviço de Execução.
+
+- **Faz:** cria o orçamento quando a OS é precificada, registra aprovação, recusa e expiração, cobra por Pix no Mercado Pago (Checkout Transparente, API de Orders), estorna quando a OS é cancelada e publica eventos.
+- **Não faz:** cadastro de cliente, veículo ou estoque. Recebe só IDs e valores, sem dados pessoais.
+
+## Stack
+
+Go · arquitetura hexagonal sem framework · `net/http` + oapi-codegen (OpenAPI primeiro) · PostgreSQL com pgx, sqlc e golang-migrate · slog · testify + testcontainers · golangci-lint com `depguard`.
+
+## Mapa do repositório
+
+| Caminho | Conteúdo |
+|---|---|
+| `cmd/billing-api/` | `main`, que só chama `bootstrap.Run` |
+| `internal/domain/` | Regras de negócio puras (só stdlib) |
+| `internal/port/` | Interfaces: `incoming.go` (o que o serviço oferece) e `outgoing.go` (o que ele precisa) |
+| `internal/service/` | Casos de uso; implementam as portas de entrada |
+| `internal/adapter/primary/` | Quem chama o serviço: HTTP e, depois, consumidores de fila |
+| `internal/adapter/secondary/` | O que o serviço chama: Postgres e, depois, Mercado Pago e SQS |
+| `internal/platform/` | Transversal: config, log, servidor HTTP, conexão com o banco |
+| `internal/bootstrap/` | Monta tudo (injeção por construtor, sem container) |
+| `api/openapi.yaml` | Contrato REST: a fonte da verdade |
+| `db/` | Migrações, consultas do sqlc e seed de desenvolvimento |
+| `specs/NNN-<slug>/` | Artefatos do fluxo SDD: PRD, TechSpec, tasks, revisões e QA |
+| `docs/contexto/` | Decisões do grupo copiadas do planejamento (ver o README da pasta) |
+| `.claude/` | Regras, skills, revisor e configurações do Claude Code |
+
+## Fluxo de desenvolvimento (SDD)
+
+Toda funcionalidade passa por estas etapas, com aprovação humana entre elas:
+
+1. `/criar-prd <slug>`: o quê e por quê, com requisitos numerados e critérios de aceite.
+2. `/criar-techspec <slug>`: como, sem repetir o PRD.
+3. `/criar-tasks <slug>`: no máximo 10 tasks, cada uma com os próprios testes.
+4. `/executar-task <slug> [N]`: implementa **uma** task e só a encerra com o revisor aprovando.
+5. `/revisar <slug> [N]`: revisão independente, sem permissão para editar.
+6. `/executar-qa <slug>`: confere cada requisito chamando a API de verdade.
+
+**Nunca implementar fora desse fluxo** sem o usuário pedir explicitamente.
+
+## Comandos
+
+`make check` é a **definição de pronto**, e o CI roda o mesmo alvo. Ele executa: formatação, `go vet`, lint, testes unitários e de integração, cobertura ≥ 80%, `govulncheck` e conferência do código gerado.
+
+Os alvos do Makefile são criados na task 1.0 da spec `001`:
+
+| Alvo | Para quê |
+|---|---|
+| `make generate` | Gera o código do oapi-codegen e do sqlc |
+| `make lint` | `golangci-lint` |
+| `make test` | Testes unitários |
+| `make test-integration` | Testes de integração (precisa do Docker) |
+| `make cover` | Relatório de cobertura |
+| `make run` | Roda a API |
+| `make seed` | Carrega o orçamento de exemplo |
+
+## Contexto do projeto
+
+@docs/contexto/README.md

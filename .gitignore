@@ -1,0 +1,17 @@
+# Segredos e configuração local
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Build e cobertura
+/bin/
+/dist/
+coverage*.out
+coverage.html
+*.test
+
+# Editor e SO
+.idea/
+.vscode/
+.DS_Store
