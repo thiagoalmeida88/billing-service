@@ -1,0 +1,77 @@
+# Task 8.0: Dockerfile e ambiente local
+
+**Spec:** `001-fundacao-billing` · **Complexidade:** medium · **Depende de:** 7.0 · **Requisitos:** RF-09, RNF-05, RNF-04
+
+<task>O serviço tem uma imagem distroless sem root e um ambiente local que sobe com `make run`.</task>
+
+<critical>Antes de começar, leia `prd.md` e `techspec.md` desta spec e as regras em `.claude/rules/`.</critical>
+
+## Objetivo
+
+Ao fim desta task, o serviço tem uma imagem de contêiner pequena, que roda sem root, e um ambiente local: `make run` sobe o Postgres, aplica as migrações e sobe a API com um único comando. O `make smoke` comprova que o conjunto funciona, e o CI vai reutilizá-lo na 9.0.
+
+<requirements>
+
+### Business
+
+- RF-09: com Docker, um comando sobe o Postgres, aplica as migrações e sobe a API, e `GET /v1/ready` responde 200.
+- RNF-05: a imagem roda sem root, contém só o binário e os certificados e tem menos de 50 MB.
+- RNF-04: nenhum segredo no repositório, nem de exemplo.
+
+### Technical
+
+- Imagens e versões: TechSpec §8.
+- Variáveis: TechSpec §3.4. Segredos: `.claude/rules/projeto.md` e RNF-04.
+- A imagem distroless não tem shell nem `curl`: o healthcheck fica só no Postgres, e a API é conferida de fora, pelo `make smoke`.
+
+</requirements>
+
+## Subtarefas
+
+- [ ] 8.1 `Dockerfile` multi-stage: build em `golang:1.27.5` com `CGO_ENABLED=0`, `-trimpath` e `-ldflags "-s -w"`; imagem final `gcr.io/distroless/static-debian13:nonroot`, com `USER nonroot`, `EXPOSE 8080` e `ENTRYPOINT ["/billing-api"]`.
+- [ ] 8.2 `.dockerignore` (`.git`, `.claude`, `specs`, `docs`, `coverage.out`, `.env`, `bin`).
+- [ ] 8.3 `compose.yaml` com três serviços:
+  - `postgres` (`postgres:17-alpine`, com healthcheck `pg_isready`);
+  - `migrate` (a mesma imagem, `command: ["migrate", "up"]`, depende do `postgres` saudável);
+  - `api` (depende do `migrate` com `service_completed_successfully`; porta 8080).
+- [ ] 8.4 Segredos **sem valor no repositório**: o Compose usa `${POSTGRES_PASSWORD:?}` e `${JWT_SECRET:?}`, que o desenvolvedor exporta no shell ou num `.env` local (já no `.gitignore`). Documentar no `CLAUDE.md` só os **nomes** das variáveis.
+- [ ] 8.5 `Makefile`: `docker-build`; `run` passa a ser `docker compose up --build`; `smoke` sobe o Compose em segundo plano, espera `GET /v1/ready` = 200 com prazo (`curl --retry` ou laço com limite, sem `sleep` fixo), confere o tamanho da imagem (< 50 MB) e o usuário (não root), e derruba tudo ao fim, mesmo em caso de falha.
+
+<critical>
+
+- Nenhum segredo, nem de exemplo, em `compose.yaml`, `Dockerfile` ou `Makefile`.
+- Não ler nem criar o `.env`: ele é do desenvolvedor.
+- Não instalar shell nem `curl` na imagem final.
+- Não criar manifestos Kubernetes (spec de entrega).
+- Sempre criar e executar os testes da task antes de considerá-la pronta.
+
+</critical>
+
+## Critérios de pronto
+
+- [ ] Com `POSTGRES_PASSWORD` e `JWT_SECRET` exportados, `make run` sobe tudo e `curl localhost:8080/v1/ready` → 200 (RF-09)
+- [ ] Sem essas variáveis, `docker compose up` falha com mensagem clara, e não com um valor padrão (RNF-04)
+- [ ] `make smoke` passa: ready 200, imagem < 50 MB, usuário não root (RF-09, RNF-05)
+- [ ] Nenhum segredo, nem de exemplo, em `compose.yaml`, `Dockerfile` ou `Makefile` (RNF-04)
+- [ ] `make check` passa
+- [ ] Revisão aprovada (`reviews/08.md`)
+
+## Testes
+
+| Tipo | Caso | Requisito |
+|---|---|---|
+| Smoke | `make smoke`: Compose de pé → `/v1/ready` = 200 → derruba | RF-09 |
+| Smoke | Tamanho da imagem (`docker image inspect --format '{{.Size}}'`) < 52.428.800 bytes; `Config.User` não vazio e diferente de `root`/`0` | RNF-05 |
+
+Esta task não acrescenta testes Go: a verificação é o `make smoke`. A cobertura não muda.
+
+## Arquivos
+
+- **Criar:** `Dockerfile`, `.dockerignore`, `compose.yaml`
+- **Alterar:** `Makefile`, `CLAUDE.md`
+
+<notes>
+
+## Notas da execução
+
+</notes>
