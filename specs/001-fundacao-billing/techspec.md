@@ -6,7 +6,7 @@
 
 ## 1. Resumo
 
-Um único binário, `billing-api`, com dois modos: `serve` (padrão), que sobe a API, e `migrate up|down`, que aplica ou desfaz as migrações embutidas no binário (RF-07). A API usa `net/http` com o `ServeMux` da biblioteca padrão e handlers gerados pelo oapi-codegen (`std-http-server` + `strict-server`). Uma cadeia de middlewares própria cuida de request ID, log de acesso, recuperação de pânico, JWT e conversão dos 404/405 do `ServeMux` para `problem+json`.
+Um único binário, `billing-api`, com dois modos: `serve` (padrão), que sobe a API, e `migrate up|down`, que aplica ou desfaz as migrações embutidas no binário (RF-07). A API usa `net/http` com o `ServeMux` da biblioteca padrão e handlers gerados pelo oapi-codegen (`std-http-server` + `strict-server`). Uma cadeia de middlewares própria cuida de request ID, log de acesso, recuperação de `panic`, JWT e conversão dos 404/405 do `ServeMux` para `problem+json`.
 
 O JWT (RF-03) segue o que a Fase 3 emite, conferido no código da Lambda e da aplicação, o que responde às perguntas em aberto do PRD: **HS256**, segredo compartilhado (`JWT_SECRET`, ≥ 32 caracteres) e dois emissores, `techchallenge-auth-lambda` (clientes, `type: "customer"`) e `techchallenge-app` (funcionários, claim `role`). O pool do pgx não conecta na criação, então o processo sobe sem banco (RF-01, RF-02). O sqlc fica para a 002.
 
@@ -135,7 +135,7 @@ Migração `000001_init` (`up` e `down`), com o corpo `SELECT 1;` e um comentár
 | Rota inexistente (token válido) | 404 problem+json |
 | Método não permitido | 405 problem+json, com o cabeçalho `Allow` do mux mantido |
 | Corpo ou parâmetro inválido (`RequestErrorHandlerFunc`) | 400 problem+json |
-| Erro do handler (`ResponseErrorHandlerFunc`) ou pânico (`Recover`) | 500 problem+json genérico; o erro vai para o log com `request_id` |
+| Erro do handler (`ResponseErrorHandlerFunc`) ou `panic` (`Recover`) | 500 problem+json genérico; o erro vai para o log com `request_id` |
 | `ReadinessChecker` com erro | 503 problem+json, sem a mensagem interna |
 | Configuração inválida | Saída ≠ 0, com a mensagem citando a variável |
 
@@ -153,7 +153,7 @@ O `ProblemFallback` envolve o `ServeMux` com um `ResponseWriter` que intercepta 
 |---|---|---|
 | Unitário | `httpapi.Server` (health; ready 200/503 com fake) e `service.Readiness` (ok, erro, prazo estourado) | RF-01, RF-02 |
 | Unitário | `Authenticate`: sem token, sem `Bearer`, expirado, outra chave, `alg` HS512/`none`, sem `exp`, emissor desconhecido, cliente e funcionário válidos, rota pública | RF-03 |
-| Unitário | `ProblemFallback` e handlers de erro: 404, 405 com `Allow`, 400, 500 e pânico | RF-04 |
+| Unitário | `ProblemFallback` e handlers de erro: 404, 405 com `Allow`, 400, 500 e `panic` | RF-04 |
 | Unitário | `config.Load`: ausente, segredo curto, duração inválida, mensagem sem o segredo | RF-05 |
 | Unitário | `RequestID`/`AccessLog` com log num `bytes.Buffer`: ID ecoado, ID inválido trocado, campos, sem `Authorization` | RF-06 |
 | Unitário | `httpserver.Run`: requisição em andamento termina após o cancelamento, dentro do prazo | RF-08, RNF-06 |

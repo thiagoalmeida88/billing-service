@@ -8,7 +8,7 @@ paths:
 
 | Camada | Pode importar | Não pode importar |
 |---|---|---|
-| `internal/domain` | Só a biblioteca padrão (mais `google/uuid`) | Qualquer outro pacote do projeto; `net/http`, `database/sql`, `jackc/*`, `aws/*`, SDKs |
+| `internal/domain` | Só a biblioteca padrão (o UUID vem do pacote `uuid` dela, não do `google/uuid`) | Qualquer outro pacote do projeto; `net/http`, `database/sql`, `jackc/*`, `aws/*`, SDKs |
 | `internal/port` | `domain` | `service`, `adapter`, `platform`, infraestrutura |
 | `internal/service` | `domain`, `port` | `adapter`, `platform`, infraestrutura |
 | `internal/adapter/...` | `domain`, `port` e as bibliotecas da sua tecnologia | Outro adapter; `service` diretamente (falar com a porta) |

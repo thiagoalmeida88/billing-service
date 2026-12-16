@@ -1,9 +1,7 @@
 package httpapi_test
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -92,11 +90,8 @@ func TestNewHandlerUnexpectedError(t *testing.T) {
 	t.Run("RF-04 handler error returns a generic 500 and goes to the log", func(t *testing.T) {
 		t.Parallel()
 
-		var logs bytes.Buffer
-		h := httpapi.NewHandler(
-			failingServer{err: errors.New("internal detail")},
-			slog.New(slog.NewJSONHandler(&logs, nil)),
-		)
+		log, logs := jsonLogger()
+		h := httpapi.NewHandler(failingServer{err: errors.New("internal detail")}, log)
 
 		rec := serve(t, h, http.MethodGet, "/v1/health")
 
@@ -106,10 +101,12 @@ func TestNewHandlerUnexpectedError(t *testing.T) {
 			`{"type":"about:blank","title":"Internal Server Error","status":500,"instance":"/v1/health"}`,
 			rec.Body.String())
 
-		var entry map[string]any
-		require.NoError(t, json.Unmarshal(logs.Bytes(), &entry), "the log must have exactly one JSON line")
-		assert.Equal(t, "ERROR", entry["level"])
-		assert.Equal(t, "internal detail", entry["error"])
-		assert.Equal(t, "GET /v1/health", entry["route"])
+		failures := entries(t, logs, "request_failed")
+		require.Len(t, failures, 1)
+		assert.Equal(t, "ERROR", failures[0]["level"])
+		assert.Equal(t, "internal detail", failures[0]["error"])
+		assert.Equal(t, "GET /v1/health", failures[0]["route"])
+		assert.NotEmpty(t, failures[0]["request_id"])
+		assert.Equal(t, rec.Result().Header.Get("X-Request-Id"), failures[0]["request_id"])
 	})
 }

@@ -43,7 +43,8 @@ func handleRequestError(w http.ResponseWriter, r *http.Request, _ error) {
 func handleResponseError(log *slog.Logger) func(http.ResponseWriter, *http.Request, error) {
 	return func(w http.ResponseWriter, r *http.Request, err error) {
 		log.ErrorContext(r.Context(), "request_failed",
-			slog.String("method", r.Method),
+			slog.String("request_id", requestIDFrom(r.Context())),
+			slog.String("method", logMethod(r)),
 			slog.String("route", r.Pattern),
 			slog.Any("error", err),
 		)
@@ -52,17 +53,20 @@ func handleResponseError(log *slog.Logger) func(http.ResponseWriter, *http.Reque
 }
 
 // ProblemFallback troca por problem+json os 404 e 405 que o http.ServeMux escreve em
-// texto puro. Respostas que já estão em problem+json passam sem mudança.
+// texto puro. Respostas que já estão em problem+json passam sem mudança. Deve envolver o
+// mux diretamente, porque também lê a rota que ele gravou em r.Pattern.
 func ProblemFallback(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next.ServeHTTP(&problemFallbackWriter{ResponseWriter: w, request: r}, r)
+		// Com defer, a rota chega ao log mesmo se o handler gerar um panic.
+		defer recordRoute(r)
+
+		next.ServeHTTP(&problemFallbackWriter{statusWriter: statusWriter{ResponseWriter: w}, request: r}, r)
 	})
 }
 
 type problemFallbackWriter struct {
-	http.ResponseWriter
+	statusWriter
 	request  *http.Request
-	started  bool // a resposta já começou: não dá mais para trocar o corpo
 	replaced bool // o problem+json já foi escrito; o corpo original é descartado
 }
 
@@ -71,28 +75,20 @@ func (w *problemFallbackWriter) WriteHeader(status int) {
 		return
 	}
 
-	replaceable := !w.started && (status == http.StatusNotFound || status == http.StatusMethodNotAllowed)
+	replaceable := w.status == 0 && (status == http.StatusNotFound || status == http.StatusMethodNotAllowed)
 	if !replaceable || strings.HasPrefix(w.Header().Get("Content-Type"), contentTypeProblem) {
-		// Os status 1xx são informativos: a resposta final ainda vem.
-		w.started = w.started || status >= http.StatusOK
-		w.ResponseWriter.WriteHeader(status)
+		w.statusWriter.WriteHeader(status)
 		return
 	}
 
 	w.replaced = true
-	writeProblem(w.ResponseWriter, w.request, status, "")
+	writeProblem(&w.statusWriter, w.request, status, "")
 }
 
 func (w *problemFallbackWriter) Write(body []byte) (int, error) {
 	if w.replaced {
 		return len(body), nil
 	}
-	w.started = true
 
-	return w.ResponseWriter.Write(body)
-}
-
-// Unwrap deixa o http.ResponseController alcançar o ResponseWriter original.
-func (w *problemFallbackWriter) Unwrap() http.ResponseWriter {
-	return w.ResponseWriter
+	return w.statusWriter.Write(body)
 }

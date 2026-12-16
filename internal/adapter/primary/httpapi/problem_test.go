@@ -122,6 +122,18 @@ func TestProblemFallback(t *testing.T) {
 			wantBody:        `{"kept":true}`,
 		},
 		{
+			name: "RF-04 does not append a problem after a flush",
+			next: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_ = http.NewResponseController(w).Flush()
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = io.WriteString(w, `{"kept":true}`)
+			}),
+			wantStatus:      http.StatusOK,
+			wantContentType: "application/json",
+			wantBody:        `{"kept":true}`,
+		},
+		{
 			name: "RF-04 writes the problem only once",
 			next: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				http.NotFound(w, r)
