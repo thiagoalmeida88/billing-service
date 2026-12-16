@@ -1,6 +1,6 @@
 # TechSpec: Fundação do Billing Service
 
-**Spec:** `001-fundacao-billing` · **PRD:** [prd.md](prd.md) · **Status:** rascunho · **Data:** 2026-12-14
+**Spec:** `001-fundacao-billing` · **PRD:** [prd.md](prd.md) · **Status:** aprovada · **Data:** 2026-12-14
 
 <task>Construir a fundação do Billing como um binário Go hexagonal com API gerada do OpenAPI, JWT, readiness, migrações, contêiner e CI.</task>
 
