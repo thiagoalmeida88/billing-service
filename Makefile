@@ -6,7 +6,7 @@ COVER_MIN := 80
 # Fora da cobertura: código gerado, o main e a montagem de dependências (RNF-02).
 COVER_EXCLUDE := \.gen\.go:|/cmd/|/internal/bootstrap/
 
-.PHONY: check fmt-check vet lint test test-integration cover vuln
+.PHONY: check run fmt-check vet lint test test-integration cover vuln
 
 ## check: definição de pronto; o CI roda este mesmo alvo
 check:
@@ -17,6 +17,10 @@ check:
 	@$(MAKE) --no-print-directory test-integration
 	@$(MAKE) --no-print-directory cover
 	@$(MAKE) --no-print-directory vuln
+
+## run: sobe a API com as variáveis de ambiente de quem chama
+run:
+	go run ./cmd/billing-api
 
 ## fmt-check: falha se algum arquivo Go não estiver formatado
 fmt-check:

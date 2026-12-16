@@ -4,13 +4,17 @@ package bootstrap
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/thiagoalmeida88/billing-service/internal/platform/config"
+	"github.com/thiagoalmeida88/billing-service/internal/platform/httpserver"
 	"github.com/thiagoalmeida88/billing-service/internal/platform/logger"
 )
 
-// Run carrega a configuração e inicia o serviço.
+// Run carrega a configuração e atende requisições até receber SIGTERM ou SIGINT.
 //
 // O segundo parâmetro são os argumentos da linha de comando, ainda sem uso: o
 // subcomando migrate entra na task 7.0.
@@ -21,7 +25,34 @@ func Run(ctx context.Context, _ []string) error {
 	}
 
 	log := logger.New(os.Stdout, cfg.LogLevel)
+
+	ctx, stopSignals := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+
+	srv := httpserver.New(cfg.HTTPAddr, http.NewServeMux())
+	// Sem isto, os erros internos do net/http sairiam em texto, fora do padrão JSON.
+	srv.ErrorLog = slog.NewLogLogger(log.Handler(), slog.LevelError)
+
 	log.InfoContext(ctx, "starting", slog.String("addr", cfg.HTTPAddr))
+
+	logged := make(chan struct{})
+	cancelLog := context.AfterFunc(ctx, func() {
+		defer close(logged)
+		// Devolve o comportamento padrão dos sinais: um segundo Ctrl+C encerra na hora.
+		stopSignals()
+		log.Info("shutting_down", slog.Int64("timeout_ms", cfg.ShutdownTimeout.Milliseconds()))
+	})
+
+	err = httpserver.Run(ctx, srv, cfg.ShutdownTimeout)
+
+	// Se o encerramento começou, espera o registro dele, para a ordem do log não variar.
+	if !cancelLog() {
+		<-logged
+	}
+	if err != nil {
+		return err
+	}
+	log.Info("stopped")
 
 	return nil
 }
