@@ -1,0 +1,115 @@
+package httpapi_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/thiagoalmeida88/billing-service/internal/adapter/primary/httpapi"
+)
+
+func serve(t *testing.T, h http.Handler, method, target string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), method, target, http.NoBody))
+
+	return rec
+}
+
+func TestNewHandler(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		method          string
+		target          string
+		wantStatus      int
+		wantContentType string
+		wantAllow       string
+		wantBody        string
+	}{
+		{
+			name:            "RF-01 health returns 200 without a token",
+			method:          http.MethodGet,
+			target:          "/v1/health",
+			wantStatus:      http.StatusOK,
+			wantContentType: "application/json",
+			wantBody:        `{"status":"ok"}`,
+		},
+		{
+			name:            "RF-04 unknown route returns 404 as problem+json",
+			method:          http.MethodGet,
+			target:          "/v1/nao-existe?token=abc",
+			wantStatus:      http.StatusNotFound,
+			wantContentType: "application/problem+json",
+			wantBody:        `{"type":"about:blank","title":"Not Found","status":404,"instance":"/v1/nao-existe"}`,
+		},
+		{
+			name:            "RF-04 wrong method returns 405 as problem+json and keeps Allow",
+			method:          http.MethodDelete,
+			target:          "/v1/health",
+			wantStatus:      http.StatusMethodNotAllowed,
+			wantContentType: "application/problem+json",
+			wantAllow:       "GET, HEAD",
+			wantBody:        `{"type":"about:blank","title":"Method Not Allowed","status":405,"instance":"/v1/health"}`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := httpapi.NewHandler(httpapi.NewServer(), slog.New(slog.DiscardHandler))
+
+			rec := serve(t, h, tc.method, tc.target)
+
+			assert.Equal(t, tc.wantStatus, rec.Code)
+			assert.Equal(t, tc.wantContentType, rec.Result().Header.Get("Content-Type"))
+			assert.Equal(t, tc.wantAllow, rec.Result().Header.Get("Allow"))
+			assert.JSONEq(t, tc.wantBody, rec.Body.String())
+		})
+	}
+}
+
+type failingServer struct{ err error }
+
+func (s failingServer) GetHealth(context.Context, httpapi.GetHealthRequestObject) (httpapi.GetHealthResponseObject, error) {
+	return nil, s.err
+}
+
+func TestNewHandlerUnexpectedError(t *testing.T) {
+	t.Parallel()
+
+	t.Run("RF-04 handler error returns a generic 500 and goes to the log", func(t *testing.T) {
+		t.Parallel()
+
+		var logs bytes.Buffer
+		h := httpapi.NewHandler(
+			failingServer{err: errors.New("internal detail")},
+			slog.New(slog.NewJSONHandler(&logs, nil)),
+		)
+
+		rec := serve(t, h, http.MethodGet, "/v1/health")
+
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+		assert.Equal(t, "application/problem+json", rec.Result().Header.Get("Content-Type"))
+		assert.JSONEq(t,
+			`{"type":"about:blank","title":"Internal Server Error","status":500,"instance":"/v1/health"}`,
+			rec.Body.String())
+
+		var entry map[string]any
+		require.NoError(t, json.Unmarshal(logs.Bytes(), &entry), "the log must have exactly one JSON line")
+		assert.Equal(t, "ERROR", entry["level"])
+		assert.Equal(t, "internal detail", entry["error"])
+		assert.Equal(t, "GET /v1/health", entry["route"])
+	})
+}

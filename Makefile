@@ -6,10 +6,15 @@ COVER_MIN := 80
 # Fora da cobertura: código gerado, o main e a montagem de dependências (RNF-02).
 COVER_EXCLUDE := \.gen\.go:|/cmd/|/internal/bootstrap/
 
-.PHONY: check run fmt-check vet lint test test-integration cover vuln
+API_SPEC := api/openapi.yaml
+API_CONFIG := api/oapi-codegen.yaml
+API_GEN := internal/adapter/primary/httpapi/api.gen.go
+
+.PHONY: check run generate generate-check fmt-check vet lint test test-integration cover vuln
 
 ## check: definição de pronto; o CI roda este mesmo alvo
 check:
+	@$(MAKE) --no-print-directory generate-check
 	@$(MAKE) --no-print-directory fmt-check
 	@$(MAKE) --no-print-directory vet
 	@$(MAKE) --no-print-directory lint
@@ -21,6 +26,18 @@ check:
 ## run: sobe a API com as variáveis de ambiente de quem chama
 run:
 	go run ./cmd/billing-api
+
+## generate: gera o código HTTP a partir do contrato OpenAPI
+generate:
+	go tool oapi-codegen -config $(API_CONFIG) $(API_SPEC)
+
+## generate-check: gera de novo e falha se o código gerado mudar
+# Compara a soma do arquivo, e não o git, para valer também antes do commit.
+generate-check:
+	@before=$$(cksum $(API_GEN)); \
+	go tool oapi-codegen -config $(API_CONFIG) $(API_SPEC) || exit 1; \
+	if [ "$$before" != "$$(cksum $(API_GEN))" ]; then \
+		echo "$(API_GEN) não correspondia ao contrato e foi gerado de novo: confira a mudança"; exit 1; fi
 
 ## fmt-check: falha se algum arquivo Go não estiver formatado
 fmt-check:

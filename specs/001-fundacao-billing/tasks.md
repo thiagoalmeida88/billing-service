@@ -19,7 +19,7 @@ Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluída (com `make che
 |---|---|---|---|---|---|
 | [x] | [1.0 Base do módulo e qualidade](tasks/01-base-modulo-qualidade.md) | medium | — | — | [Aprovada](reviews/01.md) |
 | [x] | [2.0 Servidor HTTP com graceful shutdown](tasks/02-servidor-http-graceful-shutdown.md) | low | 1.0 | não | [Aprovada com ressalvas](reviews/02.md) |
-| [ ] | [3.0 Contrato OpenAPI, health e erros padronizados](tasks/03-openapi-health-erros.md) | medium | 2.0 | não | — |
+| [x] | [3.0 Contrato OpenAPI, health e erros padronizados](tasks/03-openapi-health-erros.md) | medium | 2.0 | não | [Aprovada com ressalvas](reviews/03.md) |
 | [ ] | [4.0 Request ID, log de acesso e Recover](tasks/04-request-id-log-recover.md) | medium | 3.0 | sim, com 5.0 e 6.0 | — |
 | [ ] | [5.0 Autenticação JWT](tasks/05-autenticacao-jwt.md) | medium | 3.0 | sim, com 4.0 e 6.0 | — |
 | [ ] | [6.0 Readiness com Postgres](tasks/06-readiness-postgres.md) | medium | 3.0 | sim, com 4.0 e 5.0 | — |
@@ -33,10 +33,10 @@ Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluída (com `make che
 
 | Requisito | Task(s) | Teste(s) que comprovam |
 |---|---|---|
-| RF-01 | 3.0, 6.0 | (preenchido ao concluir a task) |
+| RF-01 | 3.0, 6.0 | `TestNewHandler/RF-01 ...` · (6.0: preenchido ao concluir a task) |
 | RF-02 | 6.0 | (preenchido ao concluir a task) |
 | RF-03 | 5.0 | (preenchido ao concluir a task) |
-| RF-04 | 3.0, 4.0 | (preenchido ao concluir a task) |
+| RF-04 | 3.0, 4.0 | `TestNewHandler/RF-04 ...` · `TestNewHandlerUnexpectedError` · `TestInvalidRequest` · `TestProblemFallback` · (4.0: preenchido ao concluir a task) |
 | RF-05 | 1.0 | `TestLoad/RF-05 ...` · `TestLoadInvalid/RF-05 ...` |
 | RF-06 | 4.0 | (preenchido ao concluir a task) |
 | RF-07 | 7.0 | (preenchido ao concluir a task) |
@@ -49,7 +49,7 @@ Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluída (com `make che
 | RNF-04 | 1.0, 5.0, 8.0 | `TestLoadInvalid` (nenhum erro mostra segredo) · testes de `Authenticate` · revisão |
 | RNF-05 | 8.0, 9.0 | `make smoke` (tamanho e usuário da imagem) |
 | RNF-06 | 1.0, 2.0 | `TestLoadInvalid/RNF-06 ...` · `httpserver`: `TestRun/RNF-06 ...` |
-| RNF-07 | 3.0 | `make check` (conferência do código gerado) |
+| RNF-07 | 3.0 | `make generate-check`, dentro do `make check` |
 
 </requirements>
 

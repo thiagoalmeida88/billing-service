@@ -4,11 +4,11 @@ package bootstrap
 import (
 	"context"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 
+	"github.com/thiagoalmeida88/billing-service/internal/adapter/primary/httpapi"
 	"github.com/thiagoalmeida88/billing-service/internal/platform/config"
 	"github.com/thiagoalmeida88/billing-service/internal/platform/httpserver"
 	"github.com/thiagoalmeida88/billing-service/internal/platform/logger"
@@ -29,7 +29,7 @@ func Run(ctx context.Context, _ []string) error {
 	ctx, stopSignals := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
 
-	srv := httpserver.New(cfg.HTTPAddr, http.NewServeMux())
+	srv := httpserver.New(cfg.HTTPAddr, httpapi.NewHandler(httpapi.NewServer(), log))
 	// Sem isto, os erros internos do net/http sairiam em texto, fora do padrão JSON.
 	srv.ErrorLog = slog.NewLogLogger(log.Handler(), slog.LevelError)
 
