@@ -120,7 +120,7 @@ func TestNewHandlerAccessLog(t *testing.T) {
 				req.Header.Set("Authorization", bearer(t, customerClaims()))
 			}
 
-			httpapi.NewHandler(httpapi.NewServer(), testAuth(), log).ServeHTTP(rec, req)
+			httpapi.NewHandler(newServer(), testAuth(), log).ServeHTTP(rec, req)
 
 			assert.Equal(t, "abc-123", rec.Result().Header.Get("X-Request-Id"))
 
@@ -148,7 +148,7 @@ func TestNewHandlerAccessLog(t *testing.T) {
 
 		log, logs := jsonLogger()
 
-		serve(t, httpapi.NewHandler(httpapi.NewServer(), testAuth(), log), "eyJhbGciOiJIUzI1NiJ9.secret", "/v1/health")
+		serve(t, httpapi.NewHandler(newServer(), testAuth(), log), "eyJhbGciOiJIUzI1NiJ9.secret", "/v1/health")
 
 		lines := entries(t, logs, "http_request")
 		require.Len(t, lines, 1)
@@ -166,8 +166,8 @@ func TestNewHandlerLogPrivacy(t *testing.T) {
 		target  string
 		wantMsg string
 	}{
-		{name: "RF-06 RNF-04 success logs no request data", server: httpapi.NewServer(), target: "/v1/health", wantMsg: "http_request"},
-		{name: "RF-06 RNF-04 refused token logs no request data", server: httpapi.NewServer(), target: "/v1/secret-path", wantMsg: "http_request"},
+		{name: "RF-06 RNF-04 success logs no request data", server: newServer(), target: "/v1/health", wantMsg: "http_request"},
+		{name: "RF-06 RNF-04 refused token logs no request data", server: newServer(), target: "/v1/secret-path", wantMsg: "http_request"},
 		{name: "RF-06 RNF-04 handler error logs no request data", server: failingServer{err: errors.New("boom")}, target: "/v1/health", wantMsg: "request_failed"},
 		{name: "RF-06 RNF-04 panic logs no request data", server: panickingServer{}, target: "/v1/health", wantMsg: "panic_recovered"},
 	}

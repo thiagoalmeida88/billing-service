@@ -12,8 +12,9 @@ import (
 const (
 	readHeaderTimeout = 5 * time.Second
 	readTimeout       = 10 * time.Second
-	// writeTimeout fica abaixo do prazo padrão de encerramento (20 s), para que uma
-	// requisição em andamento termine antes de ser cortada.
+	// writeTimeout fica abaixo do que o servidor tem para encerrar no padrão (18 s: os 20 s
+	// do SHUTDOWN_TIMEOUT menos o décimo do banco), para que uma requisição em andamento
+	// termine antes de ser cortada.
 	writeTimeout = 15 * time.Second
 	idleTimeout  = 60 * time.Second
 )

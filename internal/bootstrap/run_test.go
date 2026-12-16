@@ -33,23 +33,30 @@ func freeAddr(t *testing.T) string {
 	return ln.Addr().String()
 }
 
-const testIssuer = "test-issuer"
+const (
+	testIssuer = "test-issuer"
+	// A porta 1 não tem ninguém escutando: a conexão é recusada na hora.
+	unreachableDatabase = "postgres://billing@127.0.0.1:1/billing?sslmode=disable"
+)
 
 func testKey() string { return strings.Repeat("s", 32) }
 
-// startRun sobe o serviço e espera ele aceitar conexões. Muda o ambiente, então quem chama
-// não pode usar t.Parallel.
-func startRun(t *testing.T) (addr string, stop context.CancelFunc, result <-chan error) {
+// startRun sobe o serviço e espera ele aceitar conexões; env troca os valores padrão do
+// teste. Muda o ambiente, então quem chama não pode usar t.Parallel.
+func startRun(t *testing.T, env map[string]string) (addr string, stop context.CancelFunc, result <-chan error) {
 	t.Helper()
 
 	addr = freeAddr(t)
-	t.Setenv("DATABASE_URL", "postgres://localhost/billing")
+	t.Setenv("DATABASE_URL", unreachableDatabase)
 	t.Setenv("JWT_SECRET", testKey())
 	t.Setenv("JWT_ISSUERS", testIssuer)
 	t.Setenv("HTTP_ADDR", addr)
 	t.Setenv("LOG_LEVEL", "info")
 	t.Setenv("READINESS_TIMEOUT", "500ms")
 	t.Setenv("SHUTDOWN_TIMEOUT", "5s")
+	for name, value := range env {
+		t.Setenv(name, value)
+	}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
@@ -101,13 +108,93 @@ func TestRun(t *testing.T) {
 			signal.Notify(guard, sig)
 			t.Cleanup(func() { signal.Stop(guard) })
 
-			_, _, result := startRun(t)
+			_, _, result := startRun(t, nil)
 
 			require.NoError(t, syscall.Kill(os.Getpid(), sig))
 
 			requireStopped(t, result)
 		})
 	}
+}
+
+func getStatus(t *testing.T, addr, path string) int {
+	t.Helper()
+
+	client := &http.Client{Timeout: safetyLimit, Transport: &http.Transport{DisableKeepAlives: true}}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+path, http.NoBody)
+	require.NoError(t, err)
+	res, err := client.Do(req)
+	require.NoError(t, err)
+	require.NoError(t, res.Body.Close())
+
+	return res.StatusCode
+}
+
+func TestRunWithoutDatabase(t *testing.T) {
+	// Aceita a conexão e nunca responde, como um banco travado.
+	var lc net.ListenConfig
+	silent, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = silent.Close() })
+
+	for name, databaseURL := range map[string]string{
+		"RF-01 RF-02 database refuses connections": unreachableDatabase,
+		"RF-01 RF-02 database never answers":       "postgres://billing@" + silent.Addr().String() + "/billing?sslmode=disable",
+	} {
+		t.Run(name, func(t *testing.T) {
+			addr, stop, result := startRun(t, map[string]string{"DATABASE_URL": databaseURL})
+
+			assert.Equal(t, http.StatusOK, getStatus(t, addr, "/v1/health"))
+
+			start := time.Now()
+			assert.Equal(t, http.StatusServiceUnavailable, getStatus(t, addr, "/v1/ready"))
+			assert.Less(t, time.Since(start), 3*time.Second, "READINESS_TIMEOUT is 500ms")
+
+			stop()
+			requireStopped(t, result)
+		})
+	}
+}
+
+func TestRunClosesDatabase(t *testing.T) {
+	t.Run("RF-08 says goodbye to the database", func(t *testing.T) {
+		db := newFakePostgres(t, 1)
+		addr, stop, result := startRun(t, map[string]string{"DATABASE_URL": db.url(), "READINESS_TIMEOUT": "5s"})
+		require.Equal(t, http.StatusOK, getStatus(t, addr, "/v1/ready"))
+
+		stop()
+		requireStopped(t, result)
+
+		select {
+		case <-db.terminated:
+		case <-time.After(safetyLimit):
+			require.FailNow(t, "the connection was left open")
+		}
+	})
+
+	t.Run("RNF-06 a frozen connection does not hold the shutdown", func(t *testing.T) {
+		db := newFakePostgres(t, 1)
+		addr, stop, result := startRun(t, map[string]string{"DATABASE_URL": db.url(), "SHUTDOWN_TIMEOUT": "1s"})
+		require.Equal(t, http.StatusOK, getStatus(t, addr, "/v1/ready"))
+		require.Equal(t, http.StatusServiceUnavailable, getStatus(t, addr, "/v1/ready"), "the database is frozen")
+
+		start := time.Now()
+		stop()
+		requireStopped(t, result)
+
+		// Sem prazo, o pgx levaria 15 s limpando a conexão que travou.
+		assert.Less(t, time.Since(start), 5*time.Second)
+	})
+}
+
+func TestRunInvalidDatabaseURL(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://billing:hunter2@127.0.0.1:port/billing")
+	t.Setenv("JWT_SECRET", testKey())
+
+	err := bootstrap.Run(t.Context(), nil)
+
+	require.ErrorContains(t, err, "DATABASE_URL", "RF-05 the message names the variable")
+	assert.NotContains(t, err.Error(), "hunter2", "RNF-04")
 }
 
 // Prova que o segredo e os emissores da configuração chegam ao Authenticate.
@@ -123,7 +210,7 @@ func TestRunAuthentication(t *testing.T) {
 		return token
 	}
 
-	addr, stop, result := startRun(t)
+	addr, stop, result := startRun(t, nil)
 	// Sem keep-alive: o cliente padrão pode deixar no pool uma conexão aberta e nunca usada,
 	// e o Shutdown do net/http espera cerca de 5 s por ela.
 	client := &http.Client{Timeout: safetyLimit, Transport: &http.Transport{DisableKeepAlives: true}}

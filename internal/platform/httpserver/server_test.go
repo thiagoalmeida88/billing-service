@@ -195,5 +195,5 @@ func TestNew(t *testing.T) {
 	assert.Positive(t, srv.ReadTimeout)
 	assert.Positive(t, srv.IdleTimeout)
 	assert.Positive(t, srv.WriteTimeout)
-	assert.Less(t, srv.WriteTimeout, 20*time.Second, "RNF-06 a response must fit in the default shutdown deadline")
+	assert.Less(t, srv.WriteTimeout, 18*time.Second, "RNF-06 a response must fit in the server share of the default shutdown deadline")
 }

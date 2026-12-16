@@ -67,6 +67,12 @@ type ReadinessChecker interface {
 	Ready(ctx context.Context) error // nil = pronto
 }
 
+// ProbeError traz o nome da sonda separado do erro, para o campo "probe" do log.
+type ProbeError struct {
+	Probe string
+	Err   error
+}
+
 // internal/port/outgoing.go
 type HealthProbe interface {
 	Name() string                    // "postgres", usado só no log
@@ -143,7 +149,7 @@ O `ProblemFallback` envolve o `ServeMux` com um `ResponseWriter` que intercepta 
 
 ## 4. Integrações externas
 
-**PostgreSQL.** O pool é criado sem conexão. O `Ping` da prontidão respeita o `READINESS_TIMEOUT`. Não há retry: a probe repete sozinha. No `Shutdown`, o pool fecha depois do servidor HTTP.
+**PostgreSQL.** O pool é criado sem conexão. O `Ping` da prontidão respeita o `READINESS_TIMEOUT`. Não há retry: a probe repete sozinha. No `Shutdown`, o pool fecha depois do servidor HTTP, dentro do `SHUTDOWN_TIMEOUT`: um décimo do prazo fica reservado para ele.
 
 **JWT.** O parse usa `jwt.ParseWithClaims` com `WithValidMethods([]string{"HS256"})`, `WithExpirationRequired()` e `WithLeeway(30*time.Second)`. O `iss` é conferido contra `JWT_ISSUERS` depois do parse, porque o `WithIssuer` aceita um emissor só. O `Kind` é cliente se `type == "customer"`, e funcionário se houver `role`. Token sem `sub`, ou que não seja nem um nem outro, é recusado com 401, para que um token incompleto não vire funcionário por omissão. As claims **nunca** vão para o log, porque o token de funcionário traz `email`.
 

@@ -20,9 +20,14 @@ const (
 	tokenTypeCustomer = "customer"
 )
 
+const (
+	healthPath = "/v1/health"
+	readyPath  = "/v1/ready"
+)
+
 // publicPaths é a lista fechada de caminhos que não exigem token (RN-01). Toda rota nova
 // nasce protegida.
-var publicPaths = []string{"/v1/health", "/v1/ready"}
+var publicPaths = []string{healthPath, readyPath}
 
 // IdentityKind diz quem é o dono do token.
 type IdentityKind string

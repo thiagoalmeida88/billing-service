@@ -37,6 +37,26 @@ paths:
                 status: ok
         "500":
           $ref: "#/components/responses/InternalError"
+  /v1/ready:
+    get:
+      operationId: getReady
+      tags: [health]
+      summary: Readiness probe
+      description: Responde 200 quando o serviço consegue atender, ou seja, quando o banco responde.
+      security: []
+      responses:
+        "200":
+          description: O serviço está pronto para receber tráfego.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+              example:
+                status: ok
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 components:
   securitySchemes:
     bearerAuth:
@@ -134,3 +154,14 @@ components:
             title: Internal Server Error
             status: 500
             instance: /v1/health
+    ServiceUnavailable:
+      description: Uma dependência não respondeu. O detalhe fica só no log.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Service Unavailable
+            status: 503
+            instance: /v1/ready

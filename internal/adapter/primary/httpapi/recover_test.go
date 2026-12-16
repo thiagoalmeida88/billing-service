@@ -13,7 +13,7 @@ import (
 	"github.com/thiagoalmeida88/billing-service/internal/adapter/primary/httpapi"
 )
 
-type panickingServer struct{}
+type panickingServer struct{ httpapi.StrictServerInterface }
 
 func (panickingServer) GetHealth(context.Context, httpapi.GetHealthRequestObject) (httpapi.GetHealthResponseObject, error) {
 	panic("internal detail")

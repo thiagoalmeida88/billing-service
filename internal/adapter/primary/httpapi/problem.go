@@ -12,15 +12,19 @@ const (
 	problemTypeBlank   = "about:blank"
 )
 
-// writeProblem responde com um erro no formato da RFC 9457. O detail vai para quem
-// chamou: nunca deve trazer mensagem interna. Vazio, ele é omitido.
-func writeProblem(w http.ResponseWriter, r *http.Request, status int, detail string) {
-	problem := Problem{
+func newProblem(status int, instance string) Problem {
+	return Problem{
 		Type:     problemTypeBlank,
 		Title:    http.StatusText(status),
 		Status:   status,
-		Instance: r.URL.EscapedPath(),
+		Instance: instance,
 	}
+}
+
+// writeProblem responde com um erro no formato da RFC 9457. O detail vai para quem
+// chamou: nunca deve trazer mensagem interna. Vazio, ele é omitido.
+func writeProblem(w http.ResponseWriter, r *http.Request, status int, detail string) {
+	problem := newProblem(status, r.URL.EscapedPath())
 	if detail != "" {
 		problem.Detail = &detail
 	}

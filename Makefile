@@ -57,8 +57,10 @@ test:
 	go test -race ./...
 
 ## test-integration: todos os testes, incluindo os de integração, e gera a cobertura
+# -p 1: em paralelo, os pacotes disputam a criação do contêiner de limpeza do testcontainers,
+# e fora do Docker oficial ele não reconhece esse conflito para tentar de novo.
 test-integration:
-	go test -race -tags integration -covermode=atomic -coverpkg=./... -coverprofile=$(COVER_RAW) ./...
+	go test -race -p 1 -tags integration -covermode=atomic -coverpkg=./... -coverprofile=$(COVER_RAW) ./...
 	@grep -vE '$(COVER_EXCLUDE)' $(COVER_RAW) > $(COVER_PROFILE) && rm -f $(COVER_RAW)
 
 ## cover: falha se a cobertura total ficar abaixo do mínimo
