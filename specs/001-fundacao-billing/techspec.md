@@ -24,7 +24,7 @@ O JWT (RF-03) segue o que a Fase 3 emite, conferido no código da Lambda e da ap
 |---|---|---|---|---|
 | `cmd/billing-api/main.go` | cmd | novo | Chama `bootstrap.Run(ctx, os.Args[1:])` e converte o erro em código de saída | RF-05 |
 | `bootstrap.Run` | bootstrap | novo | Escolhe o modo (`serve`/`migrate`), monta as dependências por construtor e trata o `signal.NotifyContext` | RF-07, RF-08 |
-| `config.Load` | platform | novo | Lê as variáveis com `caarlos0/env` e valida o tamanho do segredo e a lista de emissores | RF-05 |
+| `config.Load` | platform | novo | Lê as variáveis com `caarlos0/env` e valida o tamanho do segredo e a lista de emissores. `LoadDatabaseURL` lê só o que o `migrate` usa | RF-05, RF-07 |
 | `logger.New` | platform | novo | `slog.NewJSONHandler(os.Stdout)` com o nível configurável | RF-06 |
 | `database.NewPool` | platform | novo | `pgxpool.New`, sem conectar na hora | RF-01, RF-02 |
 | `database.Migrator` | platform | novo | golang-migrate com fonte `iofs` e driver `pgx5` | RF-07 |
@@ -103,7 +103,7 @@ Não há domínio nesta spec. `internal/domain` nasce na 002.
 
 ### 3.3 Modelo de dados
 
-Migração `000001_init` (`up` e `down`), com o corpo `SELECT 1;` e um comentário explicando o motivo: ela só inicia o versionamento (tabela `schema_migrations`, do golang-migrate). `migrate down` desfaz **uma** versão (`Steps(-1)`). `ErrNoChange` não é erro.
+Migração `000001_init` (`up` e `down`), com o corpo `SELECT 1;` e um comentário explicando o motivo: ela só inicia o versionamento (tabela `schema_migrations`, do golang-migrate). `migrate down` desfaz **uma** versão (`Steps(-1)`). `ErrNoChange` não é erro, nem `migrate down` sem versão aplicada. A conexão é aberta com a mesma leitura da `DATABASE_URL` que a API usa e entregue pronta ao golang-migrate.
 
 ### 3.4 Contratos
 
@@ -120,11 +120,11 @@ Migração `000001_init` (`up` e `down`), com o corpo `SELECT 1;` e um comentár
 
 **Eventos:** nenhum.
 
-**Variáveis de ambiente** (RF-05):
+**Variáveis de ambiente** (RF-05). A tabela vale para o modo `serve`; o `migrate` lê só a `DATABASE_URL`, para quem roda a migração não precisar receber o segredo do JWT.
 
 | Variável | Obrigatória | Padrão | Observação |
 |---|---|---|---|
-| `DATABASE_URL` | sim | — | Segredo; nunca aparece em log |
+| `DATABASE_URL` | sim | — | Segredo; nunca aparece em log. Na forma de URL, `@` e `/` na senha precisam ser codificados (`%40`, `%2F`); sem isso, é recusada |
 | `JWT_SECRET` | sim | — | ≥ 32 caracteres, como na Lambda; nunca aparece em log |
 | `JWT_ISSUERS` | não | `techchallenge-auth-lambda,techchallenge-app` | Lista separada por vírgula |
 | `HTTP_ADDR` | não | `:8080` | |
@@ -193,7 +193,7 @@ Dublês feitos à mão: `fakeReadinessChecker`, `fakeHealthProbe`. Os tokens de 
 | `github.com/oapi-codegen/oapi-codegen/v2` (diretiva `tool`) | v2.9.0 | Apache-2.0 | OpenAPI primeiro (regra do projeto) |
 | `github.com/oapi-codegen/runtime` | v1.10.0 | Apache-2.0 | Obrigatório: o código gerado importa `runtime.JSONMarshalWrite` (conferido gerando o código) |
 | `github.com/jackc/pgx/v5` | v5.13.0 | MIT | Driver e pool do Postgres (regra do projeto) |
-| `github.com/golang-migrate/migrate/v4` | v4.20.1 | MIT | Migrações (regra do projeto); fonte `iofs` e driver `pgx5`. Só acrescenta `x/sync` e `x/text` ao binário |
+| `github.com/golang-migrate/migrate/v4` | v4.20.1 | MIT | Migrações (regra do projeto); fonte `iofs` e driver `pgx5`. Só acrescenta `x/sync`, `x/text` e `jackc/pgerrcode` ao binário |
 | `github.com/golang-jwt/jwt/v5` | v5.4.0 | MIT | Validação de JWT; restringe o algoritmo e exige `exp`. Sem dependências transitivas |
 | `github.com/caarlos0/env/v11` | v11.4.2 | MIT | Configuração por variáveis, com `required` e tipos; compensa com as variáveis de MP, SQS e OTel das próximas specs |
 | `github.com/stretchr/testify` | v1.12.1 | MIT | Asserções (regra de testes) |

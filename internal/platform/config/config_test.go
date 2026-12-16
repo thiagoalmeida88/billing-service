@@ -151,3 +151,27 @@ func TestLoadInvalid(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadDatabaseURL(t *testing.T) {
+	t.Run("RF-07 does not need the JWT secret", func(t *testing.T) {
+		setEnv(t, map[string]string{"DATABASE_URL": databaseURL})
+
+		url, err := config.LoadDatabaseURL()
+
+		require.NoError(t, err)
+		assert.Equal(t, databaseURL, url)
+	})
+
+	for name, vars := range map[string]map[string]string{
+		"RF-05 missing DATABASE_URL": {},
+		"RF-05 empty DATABASE_URL":   {"DATABASE_URL": ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setEnv(t, vars)
+
+			_, err := config.LoadDatabaseURL()
+
+			require.ErrorContains(t, err, "DATABASE_URL")
+		})
+	}
+}

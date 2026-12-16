@@ -10,7 +10,7 @@ API_SPEC := api/openapi.yaml
 API_CONFIG := api/oapi-codegen.yaml
 API_GEN := internal/adapter/primary/httpapi/api.gen.go
 
-.PHONY: check run generate generate-check fmt-check vet lint test test-integration cover vuln
+.PHONY: check run migrate-up migrate-down generate generate-check fmt-check vet lint test test-integration cover vuln
 
 ## check: definição de pronto; o CI roda este mesmo alvo
 check:
@@ -26,6 +26,14 @@ check:
 ## run: sobe a API com as variáveis de ambiente de quem chama
 run:
 	go run ./cmd/billing-api
+
+## migrate-up: aplica as versões pendentes do esquema no banco da DATABASE_URL
+migrate-up:
+	go run ./cmd/billing-api migrate up
+
+## migrate-down: desfaz a última versão do esquema no banco da DATABASE_URL
+migrate-down:
+	go run ./cmd/billing-api migrate down
 
 ## generate: gera o código HTTP a partir do contrato OpenAPI
 generate:

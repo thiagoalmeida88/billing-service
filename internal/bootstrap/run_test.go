@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/thiagoalmeida88/billing-service/internal/bootstrap"
+	"github.com/thiagoalmeida88/billing-service/internal/platform/database"
 )
 
 // safetyLimit só evita que um defeito trave o teste.
@@ -187,14 +188,58 @@ func TestRunClosesDatabase(t *testing.T) {
 	})
 }
 
+func TestRunUsage(t *testing.T) {
+	for name, args := range map[string][]string{
+		"RF-07 migrate without a direction":       {"migrate"},
+		"RF-07 migrate with another direction":    {"migrate", "xyz"},
+		"RF-07 migrate with too many arguments":   {"migrate", "up", "2"},
+		"RF-07 serve with an unexpected argument": {"serve", "now"},
+		"RF-07 two words in one argument":         {"migrate up"},
+		"RF-07 empty argument":                    {""},
+		"RF-07 unknown command":                   {"server"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := bootstrap.Run(t.Context(), args)
+
+			require.ErrorIs(t, err, bootstrap.ErrUsage)
+			assert.ErrorContains(t, err, "migrate up")
+		})
+	}
+}
+
+func TestRunMigrateErrors(t *testing.T) {
+	t.Setenv("JWT_SECRET", "")
+
+	t.Run("RF-07 names the missing variable", func(t *testing.T) {
+		t.Setenv("DATABASE_URL", "")
+
+		require.ErrorContains(t, bootstrap.Run(t.Context(), []string{"migrate", "up"}), "DATABASE_URL")
+	})
+
+	t.Run("RF-07 fails when the database is down", func(t *testing.T) {
+		t.Setenv("DATABASE_URL", unreachableDatabase)
+
+		require.ErrorContains(t, bootstrap.Run(t.Context(), []string{"migrate", "down"}), "connect to the database")
+	})
+}
+
 func TestRunInvalidDatabaseURL(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://billing:hunter2@127.0.0.1:port/billing")
 	t.Setenv("JWT_SECRET", testKey())
 
-	err := bootstrap.Run(t.Context(), nil)
+	for name, args := range map[string][]string{
+		"RF-05 without arguments": nil,
+		"RF-05 serve":             {"serve"},
+		"RF-05 migrate":           {"migrate", "up"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := bootstrap.Run(t.Context(), args)
 
-	require.ErrorContains(t, err, "DATABASE_URL", "RF-05 the message names the variable")
-	assert.NotContains(t, err.Error(), "hunter2", "RNF-04")
+			require.ErrorIs(t, err, database.ErrInvalidURL)
+			assert.ErrorContains(t, err, "DATABASE_URL", "the message names the variable")
+			assert.NotContains(t, err.Error(), "hunter2", "RNF-04")
+		})
+	}
 }
 
 // Prova que o segredo e os emissores da configuração chegam ao Authenticate.

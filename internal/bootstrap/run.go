@@ -3,12 +3,15 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
+	"github.com/thiagoalmeida88/billing-service/db"
 	"github.com/thiagoalmeida88/billing-service/internal/adapter/primary/httpapi"
 	"github.com/thiagoalmeida88/billing-service/internal/adapter/secondary/postgres"
 	"github.com/thiagoalmeida88/billing-service/internal/platform/config"
@@ -18,11 +21,66 @@ import (
 	"github.com/thiagoalmeida88/billing-service/internal/service"
 )
 
-// Run carrega a configuração e atende requisições até receber SIGTERM ou SIGINT.
-//
-// O segundo parâmetro são os argumentos da linha de comando, ainda sem uso: o
-// subcomando migrate entra na task 7.0.
-func Run(ctx context.Context, _ []string) error {
+// ErrUsage indica argumentos de linha de comando desconhecidos.
+var ErrUsage = errors.New("usage: billing-api [serve | migrate up | migrate down]")
+
+// Run executa o modo pedido em args, os argumentos da linha de comando. Sem argumentos,
+// sobe a API.
+func Run(ctx context.Context, args []string) error {
+	switch {
+	case len(args) == 0, slices.Equal(args, []string{"serve"}):
+		return serve(ctx)
+	case slices.Equal(args, []string{"migrate", "up"}):
+		return migrate("up", (*database.Migrator).Up)
+	case slices.Equal(args, []string{"migrate", "down"}):
+		return migrate("down", (*database.Migrator).Down)
+	default:
+		return ErrUsage
+	}
+}
+
+func migrate(direction string, apply func(*database.Migrator) error) (err error) {
+	databaseURL, err := config.LoadDatabaseURL()
+	if err != nil {
+		return err
+	}
+
+	m, err := database.NewMigrator(db.Migrations, databaseURL)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, m.Close()) }()
+
+	// As duas versões iguais no log mostram que não havia nada a fazer.
+	before, err := schemaVersion(m)
+	if err != nil {
+		return err
+	}
+	if err := apply(m); err != nil {
+		return err
+	}
+	after, err := schemaVersion(m)
+	if err != nil {
+		return err
+	}
+	logger.New(os.Stdout, slog.LevelInfo).Info("migrated", slog.String("direction", direction),
+		slog.Uint64("from_version", before), slog.Uint64("to_version", after))
+
+	return nil
+}
+
+// schemaVersion devolve zero quando nenhuma versão está aplicada.
+func schemaVersion(m *database.Migrator) (uint64, error) {
+	version, _, err := m.Version()
+	if errors.Is(err, database.ErrNoVersion) {
+		return 0, nil
+	}
+
+	return uint64(version), err
+}
+
+// serve carrega a configuração e atende requisições até receber SIGTERM ou SIGINT.
+func serve(ctx context.Context) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err

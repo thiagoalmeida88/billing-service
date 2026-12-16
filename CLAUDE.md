@@ -48,13 +48,16 @@ Os alvos do Makefile são criados na task 1.0 da spec `001`:
 
 | Alvo | Para quê |
 |---|---|
-| `make generate` | Gera o código do oapi-codegen e do sqlc |
+| `make generate` | Gera o código do oapi-codegen (o sqlc entra na spec 002) |
 | `make lint` | `golangci-lint` |
 | `make test` | Testes unitários |
 | `make test-integration` | Testes de integração (precisa do Docker) |
 | `make cover` | Relatório de cobertura |
 | `make run` | Roda a API |
-| `make seed` | Carrega o orçamento de exemplo |
+| `make migrate-up` | Aplica as versões pendentes do esquema no banco da `DATABASE_URL` |
+| `make migrate-down` | Desfaz a última versão do esquema |
+
+O `make seed`, que carrega o orçamento de exemplo, entra na spec 002.
 
 ## Contexto do projeto
 

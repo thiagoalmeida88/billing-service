@@ -84,6 +84,19 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
+// LoadDatabaseURL lê só o que a migração usa, para quem a executa não precisar receber o
+// segredo do JWT.
+func LoadDatabaseURL() (string, error) {
+	cfg, err := env.ParseAs[struct {
+		DatabaseURL string `env:"DATABASE_URL,required,notEmpty"`
+	}]()
+	if err != nil {
+		return "", fmt.Errorf("load config: %w", err)
+	}
+
+	return cfg.DatabaseURL, nil
+}
+
 func (c Config) validate() []problem {
 	var problems []problem
 	report := func(variable, format string, args ...any) {
