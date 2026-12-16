@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/caarlos0/env/v11 v11.4.2
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/oapi-codegen/runtime v1.10.0
 	github.com/stretchr/testify v1.12.1
 )

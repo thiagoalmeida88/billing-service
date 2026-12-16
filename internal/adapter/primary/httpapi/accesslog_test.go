@@ -98,11 +98,13 @@ func TestNewHandlerAccessLog(t *testing.T) {
 		name       string
 		method     string
 		target     string
+		authorized bool
 		wantRoute  string
 		wantStatus int
 	}{
 		{name: "RF-06 logs a known route", method: http.MethodGet, target: "/v1/health", wantRoute: "GET /v1/health", wantStatus: http.StatusOK},
-		{name: "RF-06 logs an unknown route with an empty route", method: http.MethodGet, target: "/v1/nao-existe", wantStatus: http.StatusNotFound},
+		{name: "RF-06 logs an unknown route with an empty route", method: http.MethodGet, target: "/v1/nao-existe", authorized: true, wantStatus: http.StatusNotFound},
+		{name: "RF-06 logs a refused request with an empty route", method: http.MethodGet, target: "/v1/nao-existe", wantStatus: http.StatusUnauthorized},
 		{name: "RF-06 logs a wrong method with an empty route", method: http.MethodDelete, target: "/v1/health", wantStatus: http.StatusMethodNotAllowed},
 	}
 
@@ -114,8 +116,11 @@ func TestNewHandlerAccessLog(t *testing.T) {
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.target, http.NoBody)
 			req.Header.Set("X-Request-Id", "abc-123")
+			if tc.authorized {
+				req.Header.Set("Authorization", bearer(t, customerClaims()))
+			}
 
-			httpapi.NewHandler(httpapi.NewServer(), log).ServeHTTP(rec, req)
+			httpapi.NewHandler(httpapi.NewServer(), testAuth(), log).ServeHTTP(rec, req)
 
 			assert.Equal(t, "abc-123", rec.Result().Header.Get("X-Request-Id"))
 
@@ -143,7 +148,7 @@ func TestNewHandlerAccessLog(t *testing.T) {
 
 		log, logs := jsonLogger()
 
-		serve(t, httpapi.NewHandler(httpapi.NewServer(), log), "eyJhbGciOiJIUzI1NiJ9.secret", "/v1/health")
+		serve(t, httpapi.NewHandler(httpapi.NewServer(), testAuth(), log), "eyJhbGciOiJIUzI1NiJ9.secret", "/v1/health")
 
 		lines := entries(t, logs, "http_request")
 		require.Len(t, lines, 1)
@@ -162,7 +167,7 @@ func TestNewHandlerLogPrivacy(t *testing.T) {
 		wantMsg string
 	}{
 		{name: "RF-06 RNF-04 success logs no request data", server: httpapi.NewServer(), target: "/v1/health", wantMsg: "http_request"},
-		{name: "RF-06 RNF-04 unknown route logs no request data", server: httpapi.NewServer(), target: "/v1/secret-path", wantMsg: "http_request"},
+		{name: "RF-06 RNF-04 refused token logs no request data", server: httpapi.NewServer(), target: "/v1/secret-path", wantMsg: "http_request"},
 		{name: "RF-06 RNF-04 handler error logs no request data", server: failingServer{err: errors.New("boom")}, target: "/v1/health", wantMsg: "request_failed"},
 		{name: "RF-06 RNF-04 panic logs no request data", server: panickingServer{}, target: "/v1/health", wantMsg: "panic_recovered"},
 	}
@@ -176,7 +181,7 @@ func TestNewHandlerLogPrivacy(t *testing.T) {
 			req.Header.Set("Authorization", "Bearer secret-token")
 			req.Header.Set("X-Custom", "secret-header")
 
-			httpapi.NewHandler(tc.server, log).ServeHTTP(httptest.NewRecorder(), req)
+			httpapi.NewHandler(tc.server, testAuth(), log).ServeHTTP(httptest.NewRecorder(), req)
 
 			require.Len(t, entries(t, logs, tc.wantMsg), 1)
 			assert.NotContains(t, logs.String(), "secret")

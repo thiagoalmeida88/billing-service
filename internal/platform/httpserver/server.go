@@ -27,6 +27,8 @@ func New(addr string, h http.Handler) *http.Server {
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
 		IdleTimeout:       idleTimeout,
+		// Sem isto, o net/http responde sozinho ao "OPTIONS *", sem autenticação nem log.
+		DisableGeneralOptionsHandler: true,
 	}
 }
 

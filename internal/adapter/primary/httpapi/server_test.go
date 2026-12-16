@@ -30,6 +30,7 @@ func TestNewHandler(t *testing.T) {
 		name            string
 		method          string
 		target          string
+		authorization   string
 		wantStatus      int
 		wantContentType string
 		wantAllow       string
@@ -44,15 +45,16 @@ func TestNewHandler(t *testing.T) {
 			wantBody:        `{"status":"ok"}`,
 		},
 		{
-			name:            "RF-04 unknown route returns 404 as problem+json",
+			name:            "RF-03 RF-04 unknown route with a valid token returns 404 as problem+json",
 			method:          http.MethodGet,
 			target:          "/v1/nao-existe?token=abc",
+			authorization:   bearer(t, customerClaims()),
 			wantStatus:      http.StatusNotFound,
 			wantContentType: "application/problem+json",
 			wantBody:        `{"type":"about:blank","title":"Not Found","status":404,"instance":"/v1/nao-existe"}`,
 		},
 		{
-			name:            "RF-04 wrong method returns 405 as problem+json and keeps Allow",
+			name:            "RF-03 RF-04 wrong method on a public path returns 405 without a token and keeps Allow",
 			method:          http.MethodDelete,
 			target:          "/v1/health",
 			wantStatus:      http.StatusMethodNotAllowed,
@@ -66,9 +68,9 @@ func TestNewHandler(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			h := httpapi.NewHandler(httpapi.NewServer(), slog.New(slog.DiscardHandler))
+			h := httpapi.NewHandler(httpapi.NewServer(), testAuth(), slog.New(slog.DiscardHandler))
 
-			rec := serve(t, h, tc.method, tc.target)
+			rec := serveWith(t, h, tc.method, tc.target, tc.authorization)
 
 			assert.Equal(t, tc.wantStatus, rec.Code)
 			assert.Equal(t, tc.wantContentType, rec.Result().Header.Get("Content-Type"))
@@ -91,7 +93,7 @@ func TestNewHandlerUnexpectedError(t *testing.T) {
 		t.Parallel()
 
 		log, logs := jsonLogger()
-		h := httpapi.NewHandler(failingServer{err: errors.New("internal detail")}, log)
+		h := httpapi.NewHandler(failingServer{err: errors.New("internal detail")}, testAuth(), log)
 
 		rec := serve(t, h, http.MethodGet, "/v1/health")
 

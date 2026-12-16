@@ -190,6 +190,7 @@ func TestNew(t *testing.T) {
 
 	assert.Equal(t, ":8080", srv.Addr)
 	assert.NotNil(t, srv.Handler)
+	assert.True(t, srv.DisableGeneralOptionsHandler, "RF-03 OPTIONS * must reach the handler")
 	assert.Positive(t, srv.ReadHeaderTimeout)
 	assert.Positive(t, srv.ReadTimeout)
 	assert.Positive(t, srv.IdleTimeout)

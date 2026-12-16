@@ -131,7 +131,7 @@ Migração `000001_init` (`up` e `down`), com o corpo `SELECT 1;` e um comentár
 | Situação | Resposta |
 |---|---|
 | Sem `Authorization`, ou sem o prefixo `Bearer` | 401 + `WWW-Authenticate: Bearer realm="billing-service"` |
-| Assinatura inválida, `alg` ≠ HS256, sem `exp`, expirado ou `iss` fora da lista | 401 + `WWW-Authenticate: Bearer realm="billing-service", error="invalid_token"` |
+| Assinatura inválida, `alg` ≠ HS256, sem `exp`, expirado, `iss` fora da lista, sem `sub`, ou sem `type: customer` nem `role` | 401 + `WWW-Authenticate: Bearer realm="billing-service", error="invalid_token"` |
 | Rota inexistente (token válido) | 404 problem+json |
 | Método não permitido | 405 problem+json, com o cabeçalho `Allow` do mux mantido |
 | Corpo ou parâmetro inválido (`RequestErrorHandlerFunc`) | 400 problem+json |
@@ -145,7 +145,7 @@ O `ProblemFallback` envolve o `ServeMux` com um `ResponseWriter` que intercepta 
 
 **PostgreSQL.** O pool é criado sem conexão. O `Ping` da prontidão respeita o `READINESS_TIMEOUT`. Não há retry: a probe repete sozinha. No `Shutdown`, o pool fecha depois do servidor HTTP.
 
-**JWT.** O parse usa `jwt.ParseWithClaims` com `WithValidMethods([]string{"HS256"})`, `WithExpirationRequired()` e `WithLeeway(30*time.Second)`. O `iss` é conferido contra `JWT_ISSUERS` depois do parse, porque o `WithIssuer` aceita um emissor só. O `Kind` sai de `type == "customer"`; nos outros casos, é funcionário com `role`. As claims **nunca** vão para o log, porque o token de funcionário traz `email`.
+**JWT.** O parse usa `jwt.ParseWithClaims` com `WithValidMethods([]string{"HS256"})`, `WithExpirationRequired()` e `WithLeeway(30*time.Second)`. O `iss` é conferido contra `JWT_ISSUERS` depois do parse, porque o `WithIssuer` aceita um emissor só. O `Kind` é cliente se `type == "customer"`, e funcionário se houver `role`. Token sem `sub`, ou que não seja nem um nem outro, é recusado com 401, para que um token incompleto não vire funcionário por omissão. As claims **nunca** vão para o log, porque o token de funcionário traz `email`.
 
 ## 5. Testes
 
@@ -253,6 +253,7 @@ As versões foram conferidas no proxy de módulos do Go em 14/12/2026, e as assi
 | A Fase 4 muda o emissor ou o segredo do JWT de funcionário (o login sai do monolito) | `JWT_ISSUERS` e `JWT_SECRET` configuráveis; avisar o grupo no PR |
 | HS256 obriga o Billing a ter o segredo que **assina** tokens | Segredo só por Secret/SSM; registrar o RS256 como melhoria para o grupo |
 | No deploy, o Kubernetes ainda manda tráfego por alguns instantes depois do SIGTERM | O prazo de 20 s cobre a maior parte; um `preStop` entra na spec de entrega |
+| O Billing não consulta o cadastro de usuários: quem for removido mantém o acesso até o token expirar (1 h nos tokens da Fase 3) | Aceito, para não acoplar o Billing a outro serviço |
 | O SonarCloud exige um projeto criado e o `SONAR_TOKEN` | Premissa do PRD; a task do CI começa conferindo isso |
 
 </notes>

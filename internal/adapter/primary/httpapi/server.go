@@ -24,12 +24,12 @@ func (s *Server) GetHealth(context.Context, GetHealthRequestObject) (GetHealthRe
 
 // NewHandler monta as rotas do contrato sobre ssi, com todos os erros em problem+json, e
 // as envolve nos middlewares. O primeiro da cadeia é o mais externo.
-func NewHandler(ssi StrictServerInterface, log *slog.Logger) http.Handler {
+func NewHandler(ssi StrictServerInterface, auth AuthConfig, log *slog.Logger) http.Handler {
 	strict := NewStrictHandlerWithOptions(ssi, nil, strictOptions(log))
 
 	routes := ProblemFallback(HandlerWithOptions(strict, routeOptions()))
 
-	return RequestID(AccessLog(log)(Recover(log)(routes)))
+	return RequestID(AccessLog(log)(Recover(log)(Authenticate(auth)(routes))))
 }
 
 // O código gerado tem três pontos de erro, divididos entre strictOptions e routeOptions.

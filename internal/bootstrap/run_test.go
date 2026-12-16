@@ -1,7 +1,10 @@
 package bootstrap_test
 
 import (
+	"context"
 	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -9,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -29,7 +33,63 @@ func freeAddr(t *testing.T) string {
 	return ln.Addr().String()
 }
 
-// Sem t.Parallel: o teste muda o ambiente e manda um sinal ao próprio processo.
+const testIssuer = "test-issuer"
+
+func testKey() string { return strings.Repeat("s", 32) }
+
+// startRun sobe o serviço e espera ele aceitar conexões. Muda o ambiente, então quem chama
+// não pode usar t.Parallel.
+func startRun(t *testing.T) (addr string, stop context.CancelFunc, result <-chan error) {
+	t.Helper()
+
+	addr = freeAddr(t)
+	t.Setenv("DATABASE_URL", "postgres://localhost/billing")
+	t.Setenv("JWT_SECRET", testKey())
+	t.Setenv("JWT_ISSUERS", testIssuer)
+	t.Setenv("HTTP_ADDR", addr)
+	t.Setenv("LOG_LEVEL", "info")
+	t.Setenv("READINESS_TIMEOUT", "500ms")
+	t.Setenv("SHUTDOWN_TIMEOUT", "5s")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	done := make(chan error, 1)
+	go func() { done <- bootstrap.Run(ctx, nil) }()
+
+	// Aceitar conexão prova que os sinais já estão sendo tratados: o registro vem antes.
+	var dialer net.Dialer
+	require.Eventually(t, func() bool {
+		if len(done) > 0 {
+			return true
+		}
+		conn, err := dialer.DialContext(t.Context(), "tcp", addr)
+		if err != nil {
+			return false
+		}
+
+		return conn.Close() == nil
+	}, safetyLimit, 5*time.Millisecond)
+
+	select {
+	case err := <-done:
+		require.FailNow(t, "Run returned too early", "error: %v", err)
+	default:
+	}
+
+	return addr, cancel, done
+}
+
+func requireStopped(t *testing.T, result <-chan error) {
+	t.Helper()
+
+	select {
+	case err := <-result:
+		require.NoError(t, err)
+	case <-time.After(safetyLimit):
+		require.FailNow(t, "timed out waiting for Run to return")
+	}
+}
+
 func TestRun(t *testing.T) {
 	for name, sig := range map[string]syscall.Signal{
 		"RF-08 stops without error on SIGTERM": syscall.SIGTERM,
@@ -41,46 +101,63 @@ func TestRun(t *testing.T) {
 			signal.Notify(guard, sig)
 			t.Cleanup(func() { signal.Stop(guard) })
 
-			addr := freeAddr(t)
-			t.Setenv("DATABASE_URL", "postgres://localhost/billing")
-			t.Setenv("JWT_SECRET", strings.Repeat("s", 32))
-			t.Setenv("JWT_ISSUERS", "test-issuer")
-			t.Setenv("HTTP_ADDR", addr)
-			t.Setenv("LOG_LEVEL", "info")
-			t.Setenv("READINESS_TIMEOUT", "500ms")
-			t.Setenv("SHUTDOWN_TIMEOUT", "5s")
-
-			result := make(chan error, 1)
-			go func() { result <- bootstrap.Run(t.Context(), nil) }()
-
-			// Aceitar conexão prova que o sinal já está sendo tratado: o registro vem antes.
-			var dialer net.Dialer
-			require.Eventually(t, func() bool {
-				if len(result) > 0 {
-					return true
-				}
-				conn, err := dialer.DialContext(t.Context(), "tcp", addr)
-				if err != nil {
-					return false
-				}
-
-				return conn.Close() == nil
-			}, safetyLimit, 5*time.Millisecond)
-
-			select {
-			case err := <-result:
-				require.FailNow(t, "Run returned before the signal", "error: %v", err)
-			default:
-			}
+			_, _, result := startRun(t)
 
 			require.NoError(t, syscall.Kill(os.Getpid(), sig))
 
-			select {
-			case err := <-result:
-				assert.NoError(t, err)
-			case <-time.After(safetyLimit):
-				require.FailNow(t, "timed out waiting for Run to return")
-			}
+			requireStopped(t, result)
 		})
 	}
+}
+
+// Prova que o segredo e os emissores da configuração chegam ao Authenticate.
+func TestRunAuthentication(t *testing.T) {
+	sign := func(t *testing.T, key, issuer string) string {
+		t.Helper()
+
+		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+			"iss": issuer, "sub": "customer-1", "type": "customer", "exp": time.Now().Add(time.Hour).Unix(),
+		}).SignedString([]byte(key))
+		require.NoError(t, err)
+
+		return token
+	}
+
+	addr, stop, result := startRun(t)
+	// Sem keep-alive: o cliente padrão pode deixar no pool uma conexão aberta e nunca usada,
+	// e o Shutdown do net/http espera cerca de 5 s por ela.
+	client := &http.Client{Timeout: safetyLimit, Transport: &http.Transport{DisableKeepAlives: true}}
+	unknownRoute := &url.URL{Scheme: "http", Host: addr, Path: "/v1/nao-existe"}
+
+	tests := []struct {
+		name   string
+		method string
+		url    *url.URL
+		token  string
+		want   int
+	}{
+		{name: "RF-03 without a token", method: http.MethodGet, url: unknownRoute, want: http.StatusUnauthorized},
+		{name: "RF-03 configured secret and issuer", method: http.MethodGet, url: unknownRoute, token: sign(t, testKey(), testIssuer), want: http.StatusNotFound},
+		{name: "RF-03 another secret", method: http.MethodGet, url: unknownRoute, token: sign(t, strings.Repeat("x", 32), testIssuer), want: http.StatusUnauthorized},
+		{name: "RF-03 issuer outside the configuration", method: http.MethodGet, url: unknownRoute, token: sign(t, testKey(), "techchallenge-app"), want: http.StatusUnauthorized},
+		{name: "RF-03 OPTIONS * without a token", method: http.MethodOptions, url: &url.URL{Scheme: "http", Host: addr, Opaque: "*"}, want: http.StatusUnauthorized},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := (&http.Request{Method: tc.method, URL: tc.url, Header: http.Header{}}).WithContext(t.Context())
+			if tc.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+
+			res, err := client.Do(req)
+			require.NoError(t, err)
+			require.NoError(t, res.Body.Close())
+
+			assert.Equal(t, tc.want, res.StatusCode)
+		})
+	}
+
+	stop()
+	requireStopped(t, result)
 }
