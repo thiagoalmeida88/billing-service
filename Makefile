@@ -1,0 +1,53 @@
+.DEFAULT_GOAL := check
+
+COVER_PROFILE := coverage.out
+COVER_RAW := coverage.raw.out
+COVER_MIN := 80
+# Fora da cobertura: código gerado, o main e a montagem de dependências (RNF-02).
+COVER_EXCLUDE := \.gen\.go:|/cmd/|/internal/bootstrap/
+
+.PHONY: check fmt-check vet lint test test-integration cover vuln
+
+## check: definição de pronto; o CI roda este mesmo alvo
+check:
+	@$(MAKE) --no-print-directory fmt-check
+	@$(MAKE) --no-print-directory vet
+	@$(MAKE) --no-print-directory lint
+	@$(MAKE) --no-print-directory test
+	@$(MAKE) --no-print-directory test-integration
+	@$(MAKE) --no-print-directory cover
+	@$(MAKE) --no-print-directory vuln
+
+## fmt-check: falha se algum arquivo Go não estiver formatado
+fmt-check:
+	@files=$$(gofmt -l .) || exit 1; \
+	if [ -n "$$files" ]; then echo "Arquivos sem gofmt:"; echo "$$files"; exit 1; fi
+
+## vet: análise estática do Go, incluindo os testes de integração
+vet:
+	go vet -tags integration ./...
+
+## lint: golangci-lint, com as regras de camada do depguard
+lint:
+	golangci-lint run
+
+## test: testes unitários
+test:
+	go test -race ./...
+
+## test-integration: todos os testes, incluindo os de integração, e gera a cobertura
+test-integration:
+	go test -race -tags integration -covermode=atomic -coverpkg=./... -coverprofile=$(COVER_RAW) ./...
+	@grep -vE '$(COVER_EXCLUDE)' $(COVER_RAW) > $(COVER_PROFILE) && rm -f $(COVER_RAW)
+
+## cover: falha se a cobertura total ficar abaixo do mínimo
+cover:
+	@test -f $(COVER_PROFILE) || { echo "$(COVER_PROFILE) não existe: rode make test-integration antes"; exit 1; }
+	@total=$$(go tool cover -func=$(COVER_PROFILE) | awk '/^total:/ { sub("%", "", $$3); print $$3 }'); \
+	echo "Cobertura: $$total% (mínimo: $(COVER_MIN)%)"; \
+	awk -v total="$$total" -v min="$(COVER_MIN)" 'BEGIN { exit !(total != "" && total + 0 >= min + 0) }' \
+		|| { echo "Cobertura abaixo do mínimo"; exit 1; }
+
+## vuln: vulnerabilidades conhecidas nas dependências e na biblioteca padrão
+vuln:
+	go tool govulncheck ./...
