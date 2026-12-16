@@ -1,4 +1,4 @@
-# 02 — Tech Challenge Fase 4 (12SOAT): resumo dos requisitos
+# 02 — Tech Challenge Fase 4 (16SOAT): resumo dos requisitos
 
 > Fonte: `12SOAT - Fase 4 - Tech challenge.pdf`, com 7 páginas. As páginas 1 e 7 são só capa e contracapa. As citações "p.X" indicam a página do PDF.
 > **[FATO]** = está no PDF. **[SUGESTÃO]** = interpretação ou recomendação nossa.

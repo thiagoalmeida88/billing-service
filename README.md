@@ -1,6 +1,6 @@
 # billing-service
 
-Microsserviço de **orçamento e pagamento** de uma oficina mecânica. Faz parte do Tech Challenge da Fase 4 da FIAP (12SOAT), junto com outros dois serviços: OS Service e Execução.
+Microsserviço de **orçamento e pagamento** de uma oficina mecânica. Faz parte do Tech Challenge da Fase 4 da FIAP (16SOAT), junto com outros dois serviços: OS Service e Execução.
 
 > **Situação atual:** em especificação. O repositório ainda **não tem código executável**. A [spec 001](specs/001-fundacao-billing/prd.md) define a fundação técnica, e a implementação segue as [tasks](specs/001-fundacao-billing/tasks.md).
 
