@@ -130,7 +130,7 @@ Migração `000001_init` (`up` e `down`), com o corpo `SELECT 1;` e um comentár
 | `HTTP_ADDR` | não | `:8080` | |
 | `LOG_LEVEL` | não | `info` | `debug`, `info`, `warn`, `error` |
 | `READINESS_TIMEOUT` | não | `500ms` | Abaixo do `timeoutSeconds: 1` padrão da probe |
-| `SHUTDOWN_TIMEOUT` | não | `20s` | RNF-06: abaixo de 25 s |
+| `SHUTDOWN_TIMEOUT` | não | `20s` | RNF-06: até 25 s |
 
 ### 3.5 Erros
 
