@@ -25,7 +25,7 @@ Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluída (com `make che
 | [x] | [6.0 Readiness com Postgres](tasks/06-readiness-postgres.md) | medium | 3.0 | sim, com 4.0 e 5.0 | [Aprovada com ressalvas](reviews/06.md) |
 | [x] | [7.0 Migrações e subcomando migrate](tasks/07-migracoes-subcomando.md) | medium | 6.0 | não | [Aprovada com ressalvas](reviews/07.md) |
 | [x] | [8.0 Dockerfile e ambiente local](tasks/08-dockerfile-ambiente-local.md) | medium | 7.0 | não | [Aprovada com ressalvas](reviews/08.md) |
-| [~] | [9.0 CI com SonarCloud](tasks/09-ci-sonarcloud.md) | medium | 8.0 | não | — |
+| [x] | [9.0 CI com SonarCloud](tasks/09-ci-sonarcloud.md) | medium | 8.0 | não | [Aprovada com ressalvas](reviews/09.md) |
 
 <requirements>
 
@@ -42,7 +42,7 @@ Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluída (com `make che
 | RF-07 | 7.0 | `TestMigrations` · `TestNewMigratorErrors` · `TestLoadDatabaseURL` · `TestRunUsage` · `TestRunMigrateErrors` · `TestMigratorSteps`, `TestMigratorAcceptsTheSameURLAsTheAPI`, `TestMigratorFailure` e `TestRunMigrate` (integração) |
 | RF-08 | 2.0, 6.0 | `httpserver`: `TestRun/RF-08 ...` · `bootstrap`: `TestRun/RF-08 ...` (sinais reais) e `TestRunClosesDatabase` |
 | RF-09 | 8.0 | `make smoke` |
-| RF-10 | 9.0 | CI no PR · PR de teste com cobertura abaixo de 80% |
+| RF-10 | 9.0 | CI no PR #3 · PR de teste #4, com cobertura abaixo de 80% |
 | RNF-01 | 1.0, 3.0, 9.0 | `make check` · CI |
 | RNF-02 | 1.0, 9.0 | `make cover` · SonarCloud |
 | RNF-03 | 1.0 | `make lint` (`depguard`) |

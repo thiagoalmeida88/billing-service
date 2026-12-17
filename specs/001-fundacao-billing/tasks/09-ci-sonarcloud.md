@@ -62,7 +62,7 @@ Ao fim desta task, todo PR para a `main` roda o mesmo `make check` que o desenvo
 - [x] O job `image` falha se a imagem passar de 50 MB (RNF-05)
 - [x] Nenhum segredo no workflow; só `secrets.SONAR_TOKEN` e valores gerados na hora (RNF-04)
 - [x] Proteção da `main` configurada pelo dono (manual)
-- [ ] O `README.md` mostra a cobertura, com link para o SonarCloud (RNF-02)
+- [x] O `README.md` mostra a cobertura, com link para o SonarCloud (RNF-02)
 - [x] `make check` passa
 - [x] Revisão aprovada (`reviews/09.md`)
 
@@ -85,7 +85,7 @@ Antes de abrir o PR, dá para validar o YAML localmente com o `actionlint`, se e
 
 ## Notas da execução
 
-**Em andamento.** Em 2026-12-17, os arquivos foram escritos e revisados, e o `make check` passou localmente. Os passos 1 a 6 abaixo estão feitos. Falta o 7, que depende do merge do PR #3.
+**Concluída em 2026-12-17.** O PR #3 foi mesclado, e os três checks passaram também na `main`. Os badges do README mostram o CI verde, o quality gate aprovado e 97,1% de cobertura.
 
 **Primeira rodada no GitHub (PR #3):**
 - `check` passou, com 97,9% de cobertura, e `image` passou, com 15,1 MB e usuário `65532:65532`.
