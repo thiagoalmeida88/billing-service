@@ -1,0 +1,178 @@
+// Package config lê e valida a configuração do serviço a partir das variáveis de ambiente.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/caarlos0/env/v11"
+)
+
+const (
+	// minJWTSecretLength é o mesmo mínimo exigido pela Lambda que assina os tokens.
+	minJWTSecretLength = 32
+	// maxShutdownTimeout deixa folga antes dos 30 s em que o Kubernetes mata o processo (RNF-06).
+	maxShutdownTimeout = 25 * time.Second
+)
+
+const (
+	envJWTSecret        = "JWT_SECRET"
+	envJWTIssuers       = "JWT_ISSUERS"
+	envLogLevel         = "LOG_LEVEL"
+	envReadinessTimeout = "READINESS_TIMEOUT"
+	envShutdownTimeout  = "SHUTDOWN_TIMEOUT"
+)
+
+// Config guarda a configuração do serviço. DatabaseURL e JWTSecret são segredos: nunca vão para o log.
+type Config struct {
+	DatabaseURL      string        `env:"DATABASE_URL,required,notEmpty"`
+	JWTSecret        string        `env:"JWT_SECRET,required,notEmpty"`
+	JWTIssuers       []string      `env:"JWT_ISSUERS" envDefault:"techchallenge-auth-lambda,techchallenge-app"`
+	HTTPAddr         string        `env:"HTTP_ADDR" envDefault:":8080"`
+	LogLevel         slog.Level    `env:"LOG_LEVEL" envDefault:"info"`
+	ReadinessTimeout time.Duration `env:"READINESS_TIMEOUT" envDefault:"500ms"`
+	ShutdownTimeout  time.Duration `env:"SHUTDOWN_TIMEOUT" envDefault:"20s"`
+}
+
+// problem liga um erro à variável que o causou.
+type problem struct {
+	variable string
+	err      error
+}
+
+// Load lê a configuração do ambiente. O erro cita de uma vez todas as variáveis
+// ausentes ou inválidas, sem mostrar o valor dos segredos.
+func Load() (Config, error) {
+	cfg, err := env.ParseAs[Config]()
+
+	var aggregate env.AggregateError
+	if err != nil && !errors.As(err, &aggregate) {
+		return Config{}, fmt.Errorf("load config: %w", err)
+	}
+
+	cfg.JWTIssuers = cleanList(cfg.JWTIssuers)
+	// A biblioteca troca a variável vazia pelo padrão. Numa lista de segurança, isso
+	// aceitaria emissores que o operador tentou remover; por isso vazio conta como vazio.
+	if value, set := os.LookupEnv(envJWTIssuers); set && value == "" {
+		cfg.JWTIssuers = nil
+	}
+
+	problems := parseProblems(aggregate)
+	for _, p := range cfg.validate() {
+		// Quem já falhou na leitura ficou com o valor zero: validar de novo só repetiria o erro.
+		if !slices.ContainsFunc(problems, func(q problem) bool { return q.variable == p.variable }) {
+			problems = append(problems, p)
+		}
+	}
+
+	if len(problems) > 0 {
+		errs := make([]error, 0, len(problems))
+		for _, p := range problems {
+			errs = append(errs, p.err)
+		}
+
+		return Config{}, fmt.Errorf("load config: %w", errors.Join(errs...))
+	}
+
+	return cfg, nil
+}
+
+// LoadDatabaseURL lê só o que a migração usa, para quem a executa não precisar receber o
+// segredo do JWT.
+func LoadDatabaseURL() (string, error) {
+	cfg, err := env.ParseAs[struct {
+		DatabaseURL string `env:"DATABASE_URL,required,notEmpty"`
+	}]()
+	if err != nil {
+		return "", fmt.Errorf("load config: %w", err)
+	}
+
+	return cfg.DatabaseURL, nil
+}
+
+func (c Config) validate() []problem {
+	var problems []problem
+	report := func(variable, format string, args ...any) {
+		problems = append(problems, problem{
+			variable: variable,
+			err:      fmt.Errorf(variable+" "+format, args...),
+		})
+	}
+
+	if utf8.RuneCountInString(c.JWTSecret) < minJWTSecretLength {
+		report(envJWTSecret, "must have at least %d characters", minJWTSecretLength)
+	}
+	if len(c.JWTIssuers) == 0 {
+		report(envJWTIssuers, "must have at least one issuer")
+	}
+
+	// slog.Level também aceita valores como "info+2", que não fazem parte do contrato.
+	levels := []slog.Level{slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError}
+	if !slices.Contains(levels, c.LogLevel) {
+		report(envLogLevel, "must be one of debug, info, warn, error")
+	}
+
+	if c.ReadinessTimeout <= 0 {
+		report(envReadinessTimeout, "must be greater than zero")
+	}
+	if c.ShutdownTimeout <= 0 || c.ShutdownTimeout > maxShutdownTimeout {
+		report(envShutdownTimeout, "must be greater than zero and at most %s", maxShutdownTimeout)
+	}
+
+	return problems
+}
+
+// parseProblems identifica a variável de cada erro de leitura. Nos erros de conversão,
+// a biblioteca cita o campo da struct, e o operador só conhece o nome da variável.
+func parseProblems(aggregate env.AggregateError) []problem {
+	problems := make([]problem, 0, len(aggregate.Errors))
+	for _, err := range aggregate.Errors {
+		p := problem{err: err}
+
+		var (
+			notSet   env.VarIsNotSetError
+			empty    env.EmptyVarError
+			parseErr env.ParseError
+		)
+		switch {
+		case errors.As(err, &notSet):
+			p.variable = notSet.Key
+		case errors.As(err, &empty):
+			p.variable = empty.Key
+		case errors.As(err, &parseErr):
+			p.variable = variableName(parseErr.Name)
+			p.err = fmt.Errorf("environment variable %q is invalid: %w", p.variable, parseErr.Err)
+		}
+		problems = append(problems, p)
+	}
+
+	return problems
+}
+
+func variableName(field string) string {
+	f, ok := reflect.TypeFor[Config]().FieldByName(field)
+	if !ok {
+		return field
+	}
+	name, _, _ := strings.Cut(f.Tag.Get("env"), ",")
+
+	return name
+}
+
+func cleanList(items []string) []string {
+	cleaned := make([]string, 0, len(items))
+	for _, item := range items {
+		if item = strings.TrimSpace(item); item != "" {
+			cleaned = append(cleaned, item)
+		}
+	}
+
+	return cleaned
+}

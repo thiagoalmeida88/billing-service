@@ -1,0 +1,6 @@
+package: httpapi
+output: internal/adapter/primary/httpapi/api.gen.go
+generate:
+  std-http-server: true
+  strict-server: true
+  models: true

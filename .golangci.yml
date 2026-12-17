@@ -1,0 +1,119 @@
+version: "2"
+
+run:
+  build-tags:
+    - integration
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck e unused
+  enable:
+    - depguard
+    - errorlint
+    - gosec
+    - revive
+  settings:
+    # Regras de camada de .claude/rules/arquitetura.md. Se uma delas reclamar,
+    # corrija o desenho, não a regra.
+    depguard:
+      rules:
+        domain:
+          list-mode: strict
+          files:
+            - "**/internal/domain/**"
+          allow:
+            - $gostd
+            - github.com/thiagoalmeida88/billing-service/internal/domain
+            - github.com/stretchr/testify
+        port:
+          list-mode: strict
+          files:
+            - "**/internal/port/**"
+          allow:
+            - $gostd
+            - github.com/thiagoalmeida88/billing-service/internal/domain
+            - github.com/thiagoalmeida88/billing-service/internal/port
+            - github.com/stretchr/testify
+        service:
+          list-mode: strict
+          files:
+            - "**/internal/service/**"
+          allow:
+            - $gostd
+            - github.com/thiagoalmeida88/billing-service/internal/domain
+            - github.com/thiagoalmeida88/billing-service/internal/port
+            - github.com/thiagoalmeida88/billing-service/internal/service
+            - github.com/stretchr/testify
+        # Regra à parte porque, no modo strict, liberar $gostd vence um deny da
+        # biblioteca padrão escrito na mesma regra.
+        core-without-infrastructure:
+          list-mode: lax
+          files:
+            - "**/internal/domain/**"
+            - "**/internal/port/**"
+            - "**/internal/service/**"
+          deny:
+            - pkg: net/http
+              desc: domínio, portas e casos de uso não conhecem HTTP
+            - pkg: database/sql
+              desc: domínio, portas e casos de uso não conhecem o banco
+        adapter:
+          list-mode: lax
+          files:
+            - "**/internal/adapter/**"
+          deny:
+            - pkg: github.com/thiagoalmeida88/billing-service/internal/service
+              desc: o adapter fala com a porta, não com o serviço
+            - pkg: github.com/thiagoalmeida88/billing-service/internal/platform
+              desc: o adapter recebe o que precisa pelo construtor
+            - pkg: github.com/thiagoalmeida88/billing-service/internal/bootstrap
+              desc: só o main importa o bootstrap
+        # Um adapter não importa outro. Cada adapter novo sai desta regra (com "!")
+        # e ganha a sua, como as duas abaixo.
+        adapter-others:
+          list-mode: lax
+          files:
+            - "**/internal/adapter/**"
+            - "!**/internal/adapter/primary/httpapi/**"
+            - "!**/internal/adapter/secondary/postgres/**"
+          deny:
+            - pkg: github.com/thiagoalmeida88/billing-service/internal/adapter
+              desc: um adapter não importa outro
+        adapter-httpapi:
+          list-mode: lax
+          files:
+            - "**/internal/adapter/primary/httpapi/**"
+          allow:
+            - github.com/thiagoalmeida88/billing-service/internal/adapter/primary/httpapi
+          deny:
+            - pkg: github.com/jackc
+              desc: o banco é do adapter postgres
+            - pkg: github.com/thiagoalmeida88/billing-service/internal/adapter
+              desc: um adapter não importa outro
+        adapter-postgres:
+          list-mode: lax
+          files:
+            - "**/internal/adapter/secondary/postgres/**"
+          allow:
+            - github.com/thiagoalmeida88/billing-service/internal/adapter/secondary/postgres
+          deny:
+            - pkg: github.com/thiagoalmeida88/billing-service/internal/adapter
+              desc: um adapter não importa outro
+        platform:
+          list-mode: lax
+          files:
+            - "**/internal/platform/**"
+          allow:
+            - github.com/thiagoalmeida88/billing-service/internal/platform
+          deny:
+            - pkg: github.com/thiagoalmeida88/billing-service
+              desc: a plataforma não conhece as outras camadas
+        test-libraries:
+          list-mode: lax
+          files:
+            - $all
+            - "!$test"
+          deny:
+            - pkg: github.com/stretchr/testify
+              desc: só em testes
+            - pkg: github.com/testcontainers/testcontainers-go
+              desc: só em testes

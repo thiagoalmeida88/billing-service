@@ -1,0 +1,177 @@
+package config_test
+
+import (
+	"log/slog"
+	"maps"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/thiagoalmeida88/billing-service/internal/platform/config"
+)
+
+// Valores de mentira, montados aqui para o gosec não confundi-los com credenciais.
+var (
+	validSecret = strings.Repeat("s", 32)
+	dbPassword  = strings.Repeat("p", 12)
+	databaseURL = "postgres://billing:" + dbPassword + "@localhost:5432/billing"
+)
+
+// setEnv deixa no ambiente só as variáveis do caso, sem herdar nada da máquina.
+func setEnv(t *testing.T, vars map[string]string) {
+	t.Helper()
+
+	for _, key := range []string{
+		"DATABASE_URL", "JWT_SECRET", "JWT_ISSUERS", "HTTP_ADDR",
+		"LOG_LEVEL", "READINESS_TIMEOUT", "SHUTDOWN_TIMEOUT",
+	} {
+		value, ok := vars[key]
+		t.Setenv(key, value) // registra a restauração do valor original
+		if !ok {
+			require.NoError(t, os.Unsetenv(key))
+		}
+	}
+}
+
+func TestLoad(t *testing.T) {
+	tests := []struct {
+		name string
+		vars map[string]string
+		want config.Config
+	}{
+		{
+			name: "RF-05 applies defaults when only required variables are set",
+			vars: map[string]string{"DATABASE_URL": databaseURL, "JWT_SECRET": validSecret},
+			want: config.Config{
+				DatabaseURL:      databaseURL,
+				JWTSecret:        validSecret,
+				JWTIssuers:       []string{"techchallenge-auth-lambda", "techchallenge-app"},
+				HTTPAddr:         ":8080",
+				LogLevel:         slog.LevelInfo,
+				ReadinessTimeout: 500 * time.Millisecond,
+				ShutdownTimeout:  20 * time.Second,
+			},
+		},
+		{
+			name: "RF-05 reads every variable and trims the issuer list",
+			vars: map[string]string{
+				"DATABASE_URL":      databaseURL,
+				"JWT_SECRET":        validSecret,
+				"JWT_ISSUERS":       "issuer-a, issuer-b,",
+				"HTTP_ADDR":         "127.0.0.1:9090",
+				"LOG_LEVEL":         "debug",
+				"READINESS_TIMEOUT": "1s",
+				"SHUTDOWN_TIMEOUT":  "25s",
+			},
+			want: config.Config{
+				DatabaseURL:      databaseURL,
+				JWTSecret:        validSecret,
+				JWTIssuers:       []string{"issuer-a", "issuer-b"},
+				HTTPAddr:         "127.0.0.1:9090",
+				LogLevel:         slog.LevelDebug,
+				ReadinessTimeout: time.Second,
+				ShutdownTimeout:  25 * time.Second,
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			setEnv(t, tc.vars)
+
+			got, err := config.Load()
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestLoadInvalid(t *testing.T) {
+	shortSecret := strings.Repeat("k", 31)
+
+	tests := []struct {
+		name     string
+		override map[string]string
+		unset    []string
+		mentions []string
+	}{
+		{name: "RF-05 missing DATABASE_URL", unset: []string{"DATABASE_URL"}, mentions: []string{"DATABASE_URL"}},
+		{name: "RF-05 empty DATABASE_URL", override: map[string]string{"DATABASE_URL": ""}, mentions: []string{"DATABASE_URL"}},
+		{name: "RF-05 missing JWT_SECRET", unset: []string{"JWT_SECRET"}, mentions: []string{"JWT_SECRET"}},
+		{
+			name:     "RF-05 reports every missing variable at once",
+			unset:    []string{"DATABASE_URL", "JWT_SECRET"},
+			mentions: []string{"DATABASE_URL", "JWT_SECRET"},
+		},
+		{
+			name:     "RF-05 reports missing and invalid variables together",
+			override: map[string]string{"JWT_SECRET": shortSecret, "LOG_LEVEL": "verbose", "READINESS_TIMEOUT": "0s"},
+			unset:    []string{"DATABASE_URL"},
+			mentions: []string{"DATABASE_URL", "JWT_SECRET", "LOG_LEVEL", "READINESS_TIMEOUT"},
+		},
+		{
+			name:     "RF-05 RNF-04 JWT_SECRET with 31 characters",
+			override: map[string]string{"JWT_SECRET": shortSecret},
+			mentions: []string{"JWT_SECRET", "32"},
+		},
+		{name: "RF-05 empty JWT_ISSUERS", override: map[string]string{"JWT_ISSUERS": ""}, mentions: []string{"JWT_ISSUERS"}},
+		{name: "RF-05 JWT_ISSUERS with only separators", override: map[string]string{"JWT_ISSUERS": " , "}, mentions: []string{"JWT_ISSUERS"}},
+		{name: "RF-05 unknown LOG_LEVEL", override: map[string]string{"LOG_LEVEL": "verbose"}, mentions: []string{"LOG_LEVEL"}},
+		{name: "RF-05 LOG_LEVEL with offset", override: map[string]string{"LOG_LEVEL": "info+2"}, mentions: []string{"LOG_LEVEL"}},
+		{name: "RF-05 malformed READINESS_TIMEOUT", override: map[string]string{"READINESS_TIMEOUT": "soon"}, mentions: []string{"READINESS_TIMEOUT"}},
+		{name: "RF-05 zero READINESS_TIMEOUT", override: map[string]string{"READINESS_TIMEOUT": "0s"}, mentions: []string{"READINESS_TIMEOUT"}},
+		{name: "RF-05 negative SHUTDOWN_TIMEOUT", override: map[string]string{"SHUTDOWN_TIMEOUT": "-1s"}, mentions: []string{"SHUTDOWN_TIMEOUT"}},
+		{name: "RNF-06 SHUTDOWN_TIMEOUT above 25s", override: map[string]string{"SHUTDOWN_TIMEOUT": "26s"}, mentions: []string{"SHUTDOWN_TIMEOUT", "25s"}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			vars := map[string]string{"DATABASE_URL": databaseURL, "JWT_SECRET": validSecret}
+			maps.Copy(vars, tc.override)
+			for _, key := range tc.unset {
+				delete(vars, key)
+			}
+			setEnv(t, vars)
+
+			got, err := config.Load()
+
+			require.Error(t, err)
+			assert.Equal(t, config.Config{}, got)
+			for _, want := range tc.mentions {
+				assert.Equal(t, 1, strings.Count(err.Error(), want), "%s must be mentioned exactly once", want)
+			}
+			for _, secret := range []string{validSecret, shortSecret, databaseURL, dbPassword} {
+				assert.NotContains(t, err.Error(), secret, "the error must not leak secrets")
+			}
+		})
+	}
+}
+
+func TestLoadDatabaseURL(t *testing.T) {
+	t.Run("RF-07 does not need the JWT secret", func(t *testing.T) {
+		setEnv(t, map[string]string{"DATABASE_URL": databaseURL})
+
+		url, err := config.LoadDatabaseURL()
+
+		require.NoError(t, err)
+		assert.Equal(t, databaseURL, url)
+	})
+
+	for name, vars := range map[string]map[string]string{
+		"RF-05 missing DATABASE_URL": {},
+		"RF-05 empty DATABASE_URL":   {"DATABASE_URL": ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setEnv(t, vars)
+
+			_, err := config.LoadDatabaseURL()
+
+			require.ErrorContains(t, err, "DATABASE_URL")
+		})
+	}
+}

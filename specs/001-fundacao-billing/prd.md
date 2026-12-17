@@ -1,6 +1,6 @@
 # PRD: Fundação do Billing Service
 
-**Spec:** `001-fundacao-billing` · **Status:** rascunho · **Data:** 2026-12-14
+**Spec:** `001-fundacao-billing` · **Status:** aprovado · **Data:** 2026-12-14
 
 <task>Entregar o esqueleto técnico do Billing, autenticado e com qualidade conferida, para o grupo construir as specs de negócio.</task>
 

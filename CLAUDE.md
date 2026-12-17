@@ -48,13 +48,20 @@ Os alvos do Makefile são criados na task 1.0 da spec `001`:
 
 | Alvo | Para quê |
 |---|---|
-| `make generate` | Gera o código do oapi-codegen e do sqlc |
+| `make generate` | Gera o código do oapi-codegen (o sqlc entra na spec 002) |
 | `make lint` | `golangci-lint` |
 | `make test` | Testes unitários |
 | `make test-integration` | Testes de integração (precisa do Docker) |
 | `make cover` | Relatório de cobertura |
-| `make run` | Roda a API |
-| `make seed` | Carrega o orçamento de exemplo |
+| `make run` | Sobe o Postgres, aplica as migrações e sobe a API no Docker |
+| `make smoke` | Sobe o mesmo ambiente à parte, confere `/v1/ready`, o tamanho e o usuário da imagem, e derruba tudo |
+| `make docker-build` | Gera a imagem do serviço |
+| `make migrate-up` | Aplica as versões pendentes do esquema no banco da `DATABASE_URL` |
+| `make migrate-down` | Desfaz a última versão do esquema |
+
+`make run` e `make smoke` exigem duas variáveis, no shell ou num `.env` local: `POSTGRES_PASSWORD` e `JWT_SECRET`. O `.env` é de cada desenvolvedor: não ler nem criar.
+
+O `make seed`, que carrega o orçamento de exemplo, entra na spec 002.
 
 ## Contexto do projeto
 

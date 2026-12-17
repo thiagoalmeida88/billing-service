@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Um push novo no PR cancela a rodada anterior. Na main, a rodada em andamento vai até o fim.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    # Com "shell: bash" explícito, o GitHub liga o pipefail.
+    shell: bash
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Instalar o golangci-lint
+        env:
+          GOLANGCI_LINT_VERSION: v2.16.0
+          # Commit da versão acima: o script de instalação também fica fixo.
+          GOLANGCI_LINT_COMMIT: 4142a21e995c290ebc506d2009f7d12be660f01d
+          INSTALLER_SHA256: 1022ddb4d87ed252350ed03fc9677e250a4ae95cc6bcd4658c2a20a8a23d390f
+        run: |
+          installer="${RUNNER_TEMP}/golangci-lint-install.sh"
+          curl -sSf --proto '=https' --output "${installer}" \
+            "https://raw.githubusercontent.com/golangci/golangci-lint/${GOLANGCI_LINT_COMMIT}/install.sh"
+          echo "${INSTALLER_SHA256}  ${installer}" | sha256sum --check --strict
+          sh "${installer}" -b "$(go env GOPATH)/bin" "${GOLANGCI_LINT_VERSION}"
+      - name: make check
+        run: make check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: coverage.out
+          if-no-files-found: error
+          retention-days: 7
+
+  sonar:
+    name: sonar
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # O Sonar usa o histórico para saber o que é código novo.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage
+      - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  image:
+    name: image
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: make smoke
+        run: |
+          POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+          JWT_SECRET="$(openssl rand -hex 32)"
+          export POSTGRES_PASSWORD JWT_SECRET
+          make smoke

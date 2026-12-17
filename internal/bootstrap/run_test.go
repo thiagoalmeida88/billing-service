@@ -1,0 +1,295 @@
+package bootstrap_test
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/thiagoalmeida88/billing-service/internal/bootstrap"
+	"github.com/thiagoalmeida88/billing-service/internal/platform/database"
+)
+
+// safetyLimit só evita que um defeito trave o teste.
+const safetyLimit = 10 * time.Second
+
+func freeAddr(t *testing.T) string {
+	t.Helper()
+
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	require.NoError(t, ln.Close())
+
+	return ln.Addr().String()
+}
+
+const (
+	testIssuer = "test-issuer"
+	// A porta 1 não tem ninguém escutando: a conexão é recusada na hora.
+	unreachableDatabase = "postgres://billing@127.0.0.1:1/billing?sslmode=disable"
+)
+
+func testKey() string { return strings.Repeat("s", 32) }
+
+// startRun sobe o serviço e espera ele aceitar conexões; env troca os valores padrão do
+// teste. Muda o ambiente, então quem chama não pode usar t.Parallel.
+func startRun(t *testing.T, env map[string]string) (addr string, stop context.CancelFunc, result <-chan error) {
+	t.Helper()
+
+	addr = freeAddr(t)
+	t.Setenv("DATABASE_URL", unreachableDatabase)
+	t.Setenv("JWT_SECRET", testKey())
+	t.Setenv("JWT_ISSUERS", testIssuer)
+	t.Setenv("HTTP_ADDR", addr)
+	t.Setenv("LOG_LEVEL", "info")
+	t.Setenv("READINESS_TIMEOUT", "500ms")
+	t.Setenv("SHUTDOWN_TIMEOUT", "5s")
+	for name, value := range env {
+		t.Setenv(name, value)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	done := make(chan error, 1)
+	go func() { done <- bootstrap.Run(ctx, nil) }()
+
+	// Aceitar conexão prova que os sinais já estão sendo tratados: o registro vem antes.
+	var dialer net.Dialer
+	require.Eventually(t, func() bool {
+		if len(done) > 0 {
+			return true
+		}
+		conn, err := dialer.DialContext(t.Context(), "tcp", addr)
+		if err != nil {
+			return false
+		}
+
+		return conn.Close() == nil
+	}, safetyLimit, 5*time.Millisecond)
+
+	select {
+	case err := <-done:
+		require.FailNow(t, "Run returned too early", "error: %v", err)
+	default:
+	}
+
+	return addr, cancel, done
+}
+
+func requireStopped(t *testing.T, result <-chan error) {
+	t.Helper()
+
+	select {
+	case err := <-result:
+		require.NoError(t, err)
+	case <-time.After(safetyLimit):
+		require.FailNow(t, "timed out waiting for Run to return")
+	}
+}
+
+func TestRun(t *testing.T) {
+	for name, sig := range map[string]syscall.Signal{
+		"RF-08 stops without error on SIGTERM": syscall.SIGTERM,
+		"RF-08 stops without error on SIGINT":  syscall.SIGINT,
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Se o Run falhar antes de tratar o sinal, o teste acusa o erro em vez de o processo morrer.
+			guard := make(chan os.Signal, 1)
+			signal.Notify(guard, sig)
+			t.Cleanup(func() { signal.Stop(guard) })
+
+			_, _, result := startRun(t, nil)
+
+			require.NoError(t, syscall.Kill(os.Getpid(), sig))
+
+			requireStopped(t, result)
+		})
+	}
+}
+
+func getStatus(t *testing.T, addr, path string) int {
+	t.Helper()
+
+	client := &http.Client{Timeout: safetyLimit, Transport: &http.Transport{DisableKeepAlives: true}}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+path, http.NoBody)
+	require.NoError(t, err)
+	res, err := client.Do(req)
+	require.NoError(t, err)
+	require.NoError(t, res.Body.Close())
+
+	return res.StatusCode
+}
+
+func TestRunWithoutDatabase(t *testing.T) {
+	// Aceita a conexão e nunca responde, como um banco travado.
+	var lc net.ListenConfig
+	silent, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = silent.Close() })
+
+	for name, databaseURL := range map[string]string{
+		"RF-01 RF-02 database refuses connections": unreachableDatabase,
+		"RF-01 RF-02 database never answers":       "postgres://billing@" + silent.Addr().String() + "/billing?sslmode=disable",
+	} {
+		t.Run(name, func(t *testing.T) {
+			addr, stop, result := startRun(t, map[string]string{"DATABASE_URL": databaseURL})
+
+			assert.Equal(t, http.StatusOK, getStatus(t, addr, "/v1/health"))
+
+			start := time.Now()
+			assert.Equal(t, http.StatusServiceUnavailable, getStatus(t, addr, "/v1/ready"))
+			assert.Less(t, time.Since(start), 3*time.Second, "READINESS_TIMEOUT is 500ms")
+
+			stop()
+			requireStopped(t, result)
+		})
+	}
+}
+
+func TestRunClosesDatabase(t *testing.T) {
+	t.Run("RF-08 says goodbye to the database", func(t *testing.T) {
+		db := newFakePostgres(t, 1)
+		addr, stop, result := startRun(t, map[string]string{"DATABASE_URL": db.url(), "READINESS_TIMEOUT": "5s"})
+		require.Equal(t, http.StatusOK, getStatus(t, addr, "/v1/ready"))
+
+		stop()
+		requireStopped(t, result)
+
+		select {
+		case <-db.terminated:
+		case <-time.After(safetyLimit):
+			require.FailNow(t, "the connection was left open")
+		}
+	})
+
+	t.Run("RNF-06 a frozen connection does not hold the shutdown", func(t *testing.T) {
+		db := newFakePostgres(t, 1)
+		addr, stop, result := startRun(t, map[string]string{"DATABASE_URL": db.url(), "SHUTDOWN_TIMEOUT": "1s"})
+		require.Equal(t, http.StatusOK, getStatus(t, addr, "/v1/ready"))
+		require.Equal(t, http.StatusServiceUnavailable, getStatus(t, addr, "/v1/ready"), "the database is frozen")
+
+		start := time.Now()
+		stop()
+		requireStopped(t, result)
+
+		// Sem prazo, o pgx levaria 15 s limpando a conexão que travou.
+		assert.Less(t, time.Since(start), 5*time.Second)
+	})
+}
+
+func TestRunUsage(t *testing.T) {
+	for name, args := range map[string][]string{
+		"RF-07 migrate without a direction":       {"migrate"},
+		"RF-07 migrate with another direction":    {"migrate", "xyz"},
+		"RF-07 migrate with too many arguments":   {"migrate", "up", "2"},
+		"RF-07 serve with an unexpected argument": {"serve", "now"},
+		"RF-07 two words in one argument":         {"migrate up"},
+		"RF-07 empty argument":                    {""},
+		"RF-07 unknown command":                   {"server"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := bootstrap.Run(t.Context(), args)
+
+			require.ErrorIs(t, err, bootstrap.ErrUsage)
+			assert.ErrorContains(t, err, "migrate up")
+		})
+	}
+}
+
+func TestRunMigrateErrors(t *testing.T) {
+	t.Setenv("JWT_SECRET", "")
+
+	t.Run("RF-07 names the missing variable", func(t *testing.T) {
+		t.Setenv("DATABASE_URL", "")
+
+		require.ErrorContains(t, bootstrap.Run(t.Context(), []string{"migrate", "up"}), "DATABASE_URL")
+	})
+
+	t.Run("RF-07 fails when the database is down", func(t *testing.T) {
+		t.Setenv("DATABASE_URL", unreachableDatabase)
+
+		require.ErrorContains(t, bootstrap.Run(t.Context(), []string{"migrate", "down"}), "connect to the database")
+	})
+}
+
+func TestRunInvalidDatabaseURL(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://billing:hunter2@127.0.0.1:port/billing")
+	t.Setenv("JWT_SECRET", testKey())
+
+	for name, args := range map[string][]string{
+		"RF-05 without arguments": nil,
+		"RF-05 serve":             {"serve"},
+		"RF-05 migrate":           {"migrate", "up"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := bootstrap.Run(t.Context(), args)
+
+			require.ErrorIs(t, err, database.ErrInvalidURL)
+			assert.ErrorContains(t, err, "DATABASE_URL", "the message names the variable")
+			assert.NotContains(t, err.Error(), "hunter2", "RNF-04")
+		})
+	}
+}
+
+// Prova que o segredo e os emissores da configuração chegam ao Authenticate.
+func TestRunAuthentication(t *testing.T) {
+	sign := func(t *testing.T, key, issuer string) string {
+		t.Helper()
+
+		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+			"iss": issuer, "sub": "customer-1", "type": "customer", "exp": time.Now().Add(time.Hour).Unix(),
+		}).SignedString([]byte(key))
+		require.NoError(t, err)
+
+		return token
+	}
+
+	addr, stop, result := startRun(t, nil)
+	// Sem keep-alive: o cliente padrão pode deixar no pool uma conexão aberta e nunca usada,
+	// e o Shutdown do net/http espera cerca de 5 s por ela.
+	client := &http.Client{Timeout: safetyLimit, Transport: &http.Transport{DisableKeepAlives: true}}
+	unknownRoute := &url.URL{Scheme: "http", Host: addr, Path: "/v1/nao-existe"}
+
+	tests := []struct {
+		name   string
+		method string
+		url    *url.URL
+		token  string
+		want   int
+	}{
+		{name: "RF-03 without a token", method: http.MethodGet, url: unknownRoute, want: http.StatusUnauthorized},
+		{name: "RF-03 configured secret and issuer", method: http.MethodGet, url: unknownRoute, token: sign(t, testKey(), testIssuer), want: http.StatusNotFound},
+		{name: "RF-03 another secret", method: http.MethodGet, url: unknownRoute, token: sign(t, strings.Repeat("x", 32), testIssuer), want: http.StatusUnauthorized},
+		{name: "RF-03 issuer outside the configuration", method: http.MethodGet, url: unknownRoute, token: sign(t, testKey(), "techchallenge-app"), want: http.StatusUnauthorized},
+		{name: "RF-03 OPTIONS * without a token", method: http.MethodOptions, url: &url.URL{Scheme: "http", Host: addr, Opaque: "*"}, want: http.StatusUnauthorized},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := (&http.Request{Method: tc.method, URL: tc.url, Header: http.Header{}}).WithContext(t.Context())
+			if tc.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+
+			res, err := client.Do(req)
+			require.NoError(t, err)
+			require.NoError(t, res.Body.Close())
+
+			assert.Equal(t, tc.want, res.StatusCode)
+		})
+	}
+
+	stop()
+	requireStopped(t, result)
+}

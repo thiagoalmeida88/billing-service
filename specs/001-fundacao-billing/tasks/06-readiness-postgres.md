@@ -28,14 +28,14 @@ Ao fim desta task, o serviço tem um pool de conexões com o Postgres e `GET /v1
 
 ## Subtarefas
 
-- [ ] 6.1 Adicionar ao contrato `GET /v1/ready` (`security: []`), com respostas 200 e 503 (`Problem`) e exemplos. Rodar `make generate`.
-- [ ] 6.2 `internal/port/incoming.go` (`ReadinessChecker`) e `internal/port/outgoing.go` (`HealthProbe`), conforme a TechSpec §3.1.
-- [ ] 6.3 `internal/service/readiness.go`: `NewReadiness(timeout, probes...)`. Roda cada sonda com `context.WithTimeout`, junta os erros com `errors.Join` e acrescenta o nome da sonda a cada um.
-- [ ] 6.4 `internal/platform/database`: `NewPool(ctx, url)` com `pgxpool.New`, que **não** conecta na criação.
-- [ ] 6.5 `internal/adapter/secondary/postgres/pinger.go`: `Pinger` implementa `HealthProbe` com `pool.Ping(ctx)`. O pool entra como interface pequena (`Ping(ctx) error`), definida no próprio adapter.
-- [ ] 6.6 `httpapi.Server.GetReady`: chama o `ReadinessChecker`. Com erro, registra em `warn` (com `probe`) e responde 503 problem+json **sem** a mensagem interna.
-- [ ] 6.7 `bootstrap`: criar o pool, o `Pinger`, o `service.Readiness` (com `READINESS_TIMEOUT`) e passá-los ao `Server`. Fechar o pool **depois** que o `httpserver.Run` retornar.
-- [ ] 6.8 Adicionar `testify` v1.12.1 (se ainda não estiver) e `testcontainers-go` + `modules/postgres` v0.45.0, com a imagem `postgres:17-alpine`.
+- [x] 6.1 Adicionar ao contrato `GET /v1/ready` (`security: []`), com respostas 200 e 503 (`Problem`) e exemplos. Rodar `make generate`.
+- [x] 6.2 `internal/port/incoming.go` (`ReadinessChecker`) e `internal/port/outgoing.go` (`HealthProbe`), conforme a TechSpec §3.1.
+- [x] 6.3 `internal/service/readiness.go`: `NewReadiness(timeout, probes...)`. Roda cada sonda com `context.WithTimeout`, junta os erros com `errors.Join` e acrescenta o nome da sonda a cada um.
+- [x] 6.4 `internal/platform/database`: `NewPool(ctx, url)` com `pgxpool.New`, que **não** conecta na criação.
+- [x] 6.5 `internal/adapter/secondary/postgres/pinger.go`: `Pinger` implementa `HealthProbe` com `pool.Ping(ctx)`. O pool entra como interface pequena (`Ping(ctx) error`), definida no próprio adapter.
+- [x] 6.6 `httpapi.Server.GetReady`: chama o `ReadinessChecker`. Com erro, registra em `warn` (com `probe`) e responde 503 problem+json **sem** a mensagem interna.
+- [x] 6.7 `bootstrap`: criar o pool, o `Pinger`, o `service.Readiness` (com `READINESS_TIMEOUT`) e passá-los ao `Server`. Fechar o pool **depois** que o `httpserver.Run` retornar.
+- [x] 6.8 Adicionar `testify` v1.12.1 (se ainda não estiver) e `testcontainers-go` + `modules/postgres` v0.45.0, com a imagem `postgres:17-alpine`.
 
 <critical>
 
@@ -49,12 +49,12 @@ Ao fim desta task, o serviço tem um pool de conexões com o Postgres e `GET /v1
 
 ## Critérios de pronto
 
-- [ ] Com o banco de pé, `GET /v1/ready` → 200 (RF-02)
-- [ ] Com o banco parado, `GET /v1/ready` → 503 problem+json, sem a mensagem do pgx no corpo, em menos de `READINESS_TIMEOUT` + margem (RF-02)
-- [ ] Com o banco parado, `GET /v1/health` → 200 e o processo sobe normalmente (RF-01)
-- [ ] `internal/service` só importa `port` e a biblioteca padrão (`depguard`)
-- [ ] `make check` passa (incluindo `make test-integration`, que precisa do Docker)
-- [ ] Revisão aprovada (`reviews/06.md`)
+- [x] Com o banco de pé, `GET /v1/ready` → 200 (RF-02)
+- [x] Com o banco parado, `GET /v1/ready` → 503 problem+json, sem a mensagem do pgx no corpo, em menos de `READINESS_TIMEOUT` + margem (RF-02)
+- [x] Com o banco parado, `GET /v1/health` → 200 e o processo sobe normalmente (RF-01)
+- [x] `internal/service` só importa `port` e a biblioteca padrão (`depguard`)
+- [x] `make check` passa (incluindo `make test-integration`, que precisa do Docker)
+- [x] Revisão aprovada (`reviews/06.md`)
 
 ## Testes
 
@@ -75,5 +75,35 @@ Dublês à mão: `fakeReadinessChecker`, `fakeHealthProbe` (TechSpec §5). Teste
 <notes>
 
 ## Notas da execução
+
+**Concluída em 2026-12-15.** `make check` passou: 180 testes e cobertura de 98,3%.
+
+**Decisões:**
+- **`port.ProbeError`:** leva o nome da sonda separado do erro, para o campo `probe` do log. Acrescentado à TechSpec §3.1.
+- **`ParseConfig` + `NewWithConfig`** em vez de `pgxpool.New`, que faz exatamente isso por dentro. Permite duas coisas:
+  - limitar cada tentativa de conexão a 5 s (o padrão do pgx é de 2 minutos); `connect_timeout` na URL prevalece;
+  - trocar o erro de `DATABASE_URL` inválida por um texto fixo, porque o pgx não garante que esconde a senha.
+- **Fechamento do pool com prazo:** o pgx não tem limite e leva até 15 s numa conexão que travou. Um décimo do `SHUTDOWN_TIMEOUT` fica reservado para isso (TechSpec §4). Se não der tempo, sai o aviso `database_close_timeout`.
+- **Testes de integração com `-p 1`:** em paralelo, dois pacotes disputaram a criação do contêiner de limpeza do testcontainers. A biblioteca só reconhece o texto de conflito do Docker oficial, e a falha apareceu no Kiri. O custo é compilar em sequência.
+
+**Arquivos além da lista:**
+- `Makefile` (`-p 1`).
+- `internal/bootstrap/`: `run_test.go`, `run_integration_test.go` e `fake_postgres_test.go`, um Postgres falso que congela quando o teste manda.
+- `internal/platform/database/pool_test.go`.
+- `httpapi/auth.go` e `problem.go`: constantes dos caminhos e `newProblem`.
+- `accesslog_test.go`, `auth_test.go` e `recover_test.go`: nova assinatura do `NewServer`.
+- `httpserver/server.go` e o teste: o limite do `writeTimeout` passou a considerar o décimo do banco.
+
+**Provas:**
+- O binário foi chamado com um Postgres real no ar, congelado, parado e com senha errada. Congelado, o 503 saiu em 0,5 s, e o serviço se recuperou sozinho.
+- Defeitos plantados numa cópia: um escapou (pool nunca fechado) e virou teste. No código corrigido, todos os que foram plantados de novo foram pegos.
+
+**Para as próximas:**
+- **7.0:** recusar subcomando desconhecido. Hoje `migrate up` é ignorado, e o serviço sobe.
+- **9.0:** reavaliar o `-p 1` com o Docker oficial do CI.
+- **Spec 002:** testar o encerramento com uma consulta demorada em andamento.
+- **Segunda sonda:** rodar em paralelo ou com prazo total, porque duas travadas somariam 1 s, o limite padrão da probe do Kubernetes.
+
+**Migrações para revisão humana:** nenhuma.
 
 </notes>

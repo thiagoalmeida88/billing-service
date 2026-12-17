@@ -1,7 +1,7 @@
 ---
 paths:
   - "api/**"
-  - "internal/adapter/primary/http/**"
+  - "internal/adapter/primary/httpapi/**"
 ---
 
 # API HTTP

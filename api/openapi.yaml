@@ -1,0 +1,167 @@
+openapi: 3.0.3
+info:
+  title: Billing Service
+  version: 1.0.0
+  description: |
+    Orçamento e pagamento da oficina mecânica.
+
+    Todo erro sai em `application/problem+json` (RFC 9457). Qualquer rota, existente
+    ou não, exige um JWT, exceto as marcadas como públicas.
+
+    Rota inexistente responde 404. Método que a rota não aceita responde 405, com os
+    métodos aceitos no cabeçalho `Allow`.
+servers:
+  - url: http://localhost:8080
+    description: Ambiente local
+tags:
+  - name: health
+    description: Sondas usadas pelo Kubernetes
+security:
+  - bearerAuth: []
+paths:
+  /v1/health:
+    get:
+      operationId: getHealth
+      tags: [health]
+      summary: Liveness probe
+      description: Responde 200 enquanto o processo estiver de pé, sem consultar o banco.
+      security: []
+      responses:
+        "200":
+          description: O processo está de pé.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+              example:
+                status: ok
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /v1/ready:
+    get:
+      operationId: getReady
+      tags: [health]
+      summary: Readiness probe
+      description: Responde 200 quando o serviço consegue atender, ou seja, quando o banco responde.
+      security: []
+      responses:
+        "200":
+          description: O serviço está pronto para receber tráfego.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+              example:
+                status: ok
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT HS256 emitido pela autenticação da oficina.
+  schemas:
+    HealthStatus:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: ok
+    Problem:
+      type: object
+      description: Erro no formato da RFC 9457.
+      required: [type, title, status, instance]
+      properties:
+        type:
+          type: string
+          description: URI do tipo de erro. `about:blank` quando o status já diz tudo.
+          example: about:blank
+        title:
+          type: string
+          description: Texto padrão do status HTTP.
+          example: Not Found
+        status:
+          type: integer
+          description: O mesmo status HTTP da resposta.
+          example: 404
+        detail:
+          type: string
+          description: Explicação para quem chamou. Nunca traz mensagem interna.
+          example: The request body or parameters are invalid.
+        instance:
+          type: string
+          description: Caminho da requisição que falhou.
+          example: /v1/nao-existe
+  responses:
+    Unauthorized:
+      description: Token ausente, inválido ou expirado.
+      headers:
+        WWW-Authenticate:
+          description: Esquema de autenticação esperado.
+          schema:
+            type: string
+          example: Bearer realm="billing-service"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Unauthorized
+            status: 401
+            instance: /v1/qualquer-rota
+    NotFound:
+      description: Rota ou recurso inexistente.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Not Found
+            status: 404
+            instance: /v1/nao-existe
+    MethodNotAllowed:
+      description: A rota existe, mas não aceita o método.
+      headers:
+        Allow:
+          description: Métodos aceitos pela rota.
+          schema:
+            type: string
+          example: GET, HEAD
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Method Not Allowed
+            status: 405
+            instance: /v1/health
+    InternalError:
+      description: Falha inesperada. O detalhe fica só no log.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Internal Server Error
+            status: 500
+            instance: /v1/health
+    ServiceUnavailable:
+      description: Uma dependência não respondeu. O detalhe fica só no log.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Service Unavailable
+            status: 503
+            instance: /v1/ready

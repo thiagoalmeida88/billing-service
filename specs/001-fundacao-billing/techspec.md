@@ -1,12 +1,12 @@
 # TechSpec: Fundação do Billing Service
 
-**Spec:** `001-fundacao-billing` · **PRD:** [prd.md](prd.md) · **Status:** rascunho · **Data:** 2026-12-14
+**Spec:** `001-fundacao-billing` · **PRD:** [prd.md](prd.md) · **Status:** aprovada · **Data:** 2026-12-14
 
 <task>Construir a fundação do Billing como um binário Go hexagonal com API gerada do OpenAPI, JWT, readiness, migrações, contêiner e CI.</task>
 
 ## 1. Resumo
 
-Um único binário, `billing-api`, com dois modos: `serve` (padrão), que sobe a API, e `migrate up|down`, que aplica ou desfaz as migrações embutidas no binário (RF-07). A API usa `net/http` com o `ServeMux` da biblioteca padrão e handlers gerados pelo oapi-codegen (`std-http-server` + `strict-server`). Uma cadeia de middlewares própria cuida de request ID, log de acesso, recuperação de pânico, JWT e conversão dos 404/405 do `ServeMux` para `problem+json`.
+Um único binário, `billing-api`, com dois modos: `serve` (padrão), que sobe a API, e `migrate up|down`, que aplica ou desfaz as migrações embutidas no binário (RF-07). A API usa `net/http` com o `ServeMux` da biblioteca padrão e handlers gerados pelo oapi-codegen (`std-http-server` + `strict-server`). Uma cadeia de middlewares própria cuida de request ID, log de acesso, recuperação de `panic`, JWT e conversão dos 404/405 do `ServeMux` para `problem+json`.
 
 O JWT (RF-03) segue o que a Fase 3 emite, conferido no código da Lambda e da aplicação, o que responde às perguntas em aberto do PRD: **HS256**, segredo compartilhado (`JWT_SECRET`, ≥ 32 caracteres) e dois emissores, `techchallenge-auth-lambda` (clientes, `type: "customer"`) e `techchallenge-app` (funcionários, claim `role`). O pool do pgx não conecta na criação, então o processo sobe sem banco (RF-01, RF-02). O sqlc fica para a 002.
 
@@ -24,7 +24,7 @@ O JWT (RF-03) segue o que a Fase 3 emite, conferido no código da Lambda e da ap
 |---|---|---|---|---|
 | `cmd/billing-api/main.go` | cmd | novo | Chama `bootstrap.Run(ctx, os.Args[1:])` e converte o erro em código de saída | RF-05 |
 | `bootstrap.Run` | bootstrap | novo | Escolhe o modo (`serve`/`migrate`), monta as dependências por construtor e trata o `signal.NotifyContext` | RF-07, RF-08 |
-| `config.Load` | platform | novo | Lê as variáveis com `caarlos0/env` e valida o tamanho do segredo e a lista de emissores | RF-05 |
+| `config.Load` | platform | novo | Lê as variáveis com `caarlos0/env` e valida o tamanho do segredo e a lista de emissores. `LoadDatabaseURL` lê só o que o `migrate` usa | RF-05, RF-07 |
 | `logger.New` | platform | novo | `slog.NewJSONHandler(os.Stdout)` com o nível configurável | RF-06 |
 | `database.NewPool` | platform | novo | `pgxpool.New`, sem conectar na hora | RF-01, RF-02 |
 | `database.Migrator` | platform | novo | golang-migrate com fonte `iofs` e driver `pgx5` | RF-07 |
@@ -67,6 +67,12 @@ type ReadinessChecker interface {
 	Ready(ctx context.Context) error // nil = pronto
 }
 
+// ProbeError traz o nome da sonda separado do erro, para o campo "probe" do log.
+type ProbeError struct {
+	Probe string
+	Err   error
+}
+
 // internal/port/outgoing.go
 type HealthProbe interface {
 	Name() string                    // "postgres", usado só no log
@@ -97,7 +103,7 @@ Não há domínio nesta spec. `internal/domain` nasce na 002.
 
 ### 3.3 Modelo de dados
 
-Migração `000001_init` (`up` e `down`), com o corpo `SELECT 1;` e um comentário explicando o motivo: ela só inicia o versionamento (tabela `schema_migrations`, do golang-migrate). `migrate down` desfaz **uma** versão (`Steps(-1)`). `ErrNoChange` não é erro.
+Migração `000001_init` (`up` e `down`), com o corpo `SELECT 1;` e um comentário explicando o motivo: ela só inicia o versionamento (tabela `schema_migrations`, do golang-migrate). `migrate down` desfaz **uma** versão (`Steps(-1)`). `ErrNoChange` não é erro, nem `migrate down` sem versão aplicada. A conexão é aberta com a mesma leitura da `DATABASE_URL` que a API usa e entregue pronta ao golang-migrate.
 
 ### 3.4 Contratos
 
@@ -114,11 +120,11 @@ Migração `000001_init` (`up` e `down`), com o corpo `SELECT 1;` e um comentár
 
 **Eventos:** nenhum.
 
-**Variáveis de ambiente** (RF-05):
+**Variáveis de ambiente** (RF-05). A tabela vale para o modo `serve`; o `migrate` lê só a `DATABASE_URL`, para quem roda a migração não precisar receber o segredo do JWT.
 
 | Variável | Obrigatória | Padrão | Observação |
 |---|---|---|---|
-| `DATABASE_URL` | sim | — | Segredo; nunca aparece em log |
+| `DATABASE_URL` | sim | — | Segredo; nunca aparece em log. Na forma de URL, `@` e `/` na senha precisam ser codificados (`%40`, `%2F`); sem isso, é recusada. Sem senha na URL, o pgx usa a `PGPASSWORD`, como faz o `compose.yaml` |
 | `JWT_SECRET` | sim | — | ≥ 32 caracteres, como na Lambda; nunca aparece em log |
 | `JWT_ISSUERS` | não | `techchallenge-auth-lambda,techchallenge-app` | Lista separada por vírgula |
 | `HTTP_ADDR` | não | `:8080` | |
@@ -131,11 +137,11 @@ Migração `000001_init` (`up` e `down`), com o corpo `SELECT 1;` e um comentár
 | Situação | Resposta |
 |---|---|
 | Sem `Authorization`, ou sem o prefixo `Bearer` | 401 + `WWW-Authenticate: Bearer realm="billing-service"` |
-| Assinatura inválida, `alg` ≠ HS256, sem `exp`, expirado ou `iss` fora da lista | 401 + `WWW-Authenticate: Bearer realm="billing-service", error="invalid_token"` |
+| Assinatura inválida, `alg` ≠ HS256, sem `exp`, expirado, `iss` fora da lista, sem `sub`, ou sem `type: customer` nem `role` | 401 + `WWW-Authenticate: Bearer realm="billing-service", error="invalid_token"` |
 | Rota inexistente (token válido) | 404 problem+json |
 | Método não permitido | 405 problem+json, com o cabeçalho `Allow` do mux mantido |
 | Corpo ou parâmetro inválido (`RequestErrorHandlerFunc`) | 400 problem+json |
-| Erro do handler (`ResponseErrorHandlerFunc`) ou pânico (`Recover`) | 500 problem+json genérico; o erro vai para o log com `request_id` |
+| Erro do handler (`ResponseErrorHandlerFunc`) ou `panic` (`Recover`) | 500 problem+json genérico; o erro vai para o log com `request_id` |
 | `ReadinessChecker` com erro | 503 problem+json, sem a mensagem interna |
 | Configuração inválida | Saída ≠ 0, com a mensagem citando a variável |
 
@@ -143,9 +149,9 @@ O `ProblemFallback` envolve o `ServeMux` com um `ResponseWriter` que intercepta 
 
 ## 4. Integrações externas
 
-**PostgreSQL.** O pool é criado sem conexão. O `Ping` da prontidão respeita o `READINESS_TIMEOUT`. Não há retry: a probe repete sozinha. No `Shutdown`, o pool fecha depois do servidor HTTP.
+**PostgreSQL.** O pool é criado sem conexão. O `Ping` da prontidão respeita o `READINESS_TIMEOUT`. Não há retry: a probe repete sozinha. No `Shutdown`, o pool fecha depois do servidor HTTP, dentro do `SHUTDOWN_TIMEOUT`: um décimo do prazo fica reservado para ele.
 
-**JWT.** O parse usa `jwt.ParseWithClaims` com `WithValidMethods([]string{"HS256"})`, `WithExpirationRequired()` e `WithLeeway(30*time.Second)`. O `iss` é conferido contra `JWT_ISSUERS` depois do parse, porque o `WithIssuer` aceita um emissor só. O `Kind` sai de `type == "customer"`; nos outros casos, é funcionário com `role`. As claims **nunca** vão para o log, porque o token de funcionário traz `email`.
+**JWT.** O parse usa `jwt.ParseWithClaims` com `WithValidMethods([]string{"HS256"})`, `WithExpirationRequired()` e `WithLeeway(30*time.Second)`. O `iss` é conferido contra `JWT_ISSUERS` depois do parse, porque o `WithIssuer` aceita um emissor só. O `Kind` é cliente se `type == "customer"`, e funcionário se houver `role`. Token sem `sub`, ou que não seja nem um nem outro, é recusado com 401, para que um token incompleto não vire funcionário por omissão. As claims **nunca** vão para o log, porque o token de funcionário traz `email`.
 
 ## 5. Testes
 
@@ -153,7 +159,7 @@ O `ProblemFallback` envolve o `ServeMux` com um `ResponseWriter` que intercepta 
 |---|---|---|
 | Unitário | `httpapi.Server` (health; ready 200/503 com fake) e `service.Readiness` (ok, erro, prazo estourado) | RF-01, RF-02 |
 | Unitário | `Authenticate`: sem token, sem `Bearer`, expirado, outra chave, `alg` HS512/`none`, sem `exp`, emissor desconhecido, cliente e funcionário válidos, rota pública | RF-03 |
-| Unitário | `ProblemFallback` e handlers de erro: 404, 405 com `Allow`, 400, 500 e pânico | RF-04 |
+| Unitário | `ProblemFallback` e handlers de erro: 404, 405 com `Allow`, 400, 500 e `panic` | RF-04 |
 | Unitário | `config.Load`: ausente, segredo curto, duração inválida, mensagem sem o segredo | RF-05 |
 | Unitário | `RequestID`/`AccessLog` com log num `bytes.Buffer`: ID ecoado, ID inválido trocado, campos, sem `Authorization` | RF-06 |
 | Unitário | `httpserver.Run`: requisição em andamento termina após o cancelamento, dentro do prazo | RF-08, RNF-06 |
@@ -187,7 +193,7 @@ Dublês feitos à mão: `fakeReadinessChecker`, `fakeHealthProbe`. Os tokens de 
 | `github.com/oapi-codegen/oapi-codegen/v2` (diretiva `tool`) | v2.9.0 | Apache-2.0 | OpenAPI primeiro (regra do projeto) |
 | `github.com/oapi-codegen/runtime` | v1.10.0 | Apache-2.0 | Obrigatório: o código gerado importa `runtime.JSONMarshalWrite` (conferido gerando o código) |
 | `github.com/jackc/pgx/v5` | v5.13.0 | MIT | Driver e pool do Postgres (regra do projeto) |
-| `github.com/golang-migrate/migrate/v4` | v4.20.1 | MIT | Migrações (regra do projeto); fonte `iofs` e driver `pgx5`. Só acrescenta `x/sync` e `x/text` ao binário |
+| `github.com/golang-migrate/migrate/v4` | v4.20.1 | MIT | Migrações (regra do projeto); fonte `iofs` e driver `pgx5`. Só acrescenta `x/sync`, `x/text` e `jackc/pgerrcode` ao binário |
 | `github.com/golang-jwt/jwt/v5` | v5.4.0 | MIT | Validação de JWT; restringe o algoritmo e exige `exp`. Sem dependências transitivas |
 | `github.com/caarlos0/env/v11` | v11.4.2 | MIT | Configuração por variáveis, com `required` e tipos; compensa com as variáveis de MP, SQS e OTel das próximas specs |
 | `github.com/stretchr/testify` | v1.12.1 | MIT | Asserções (regra de testes) |
@@ -196,8 +202,9 @@ Dublês feitos à mão: `fakeReadinessChecker`, `fakeHealthProbe`. Os tokens de 
 | `golangci-lint` (binário, não vai no `go.mod`) | v2.16.0 | GPL-3.0 (ferramenta, não é linkada) | Lint e `depguard`; instalado pelo script oficial no CI |
 | Imagens `golang:1.27.5`, `gcr.io/distroless/static-debian13:nonroot`, `postgres:17-alpine` | — | BSD / Apache-2.0 / PostgreSQL | Build, execução e banco local |
 | Actions `checkout` v7, `setup-go` v7, `SonarSource/sonarqube-scan-action` v8 | v7.0.1 / v7.1.0 / v8.5.1 | MIT / MIT / LGPL-3.0 | CI; fixadas por SHA no workflow |
+| Actions `upload-artifact` v7, `download-artifact` v8 | v7.0.2 / v8.0.2 | MIT / MIT | Levam o `coverage.out` do job `check` para o `sonar`, sem repetir os testes; fixadas por SHA |
 
-As versões foram conferidas no proxy de módulos do Go em 14/12/2026, e as assinaturas usadas acima, no `go doc` de cada versão.
+As versões das bibliotecas foram conferidas no proxy de módulos do Go em 14/12/2026; as das actions, nas tags do GitHub, em 17/12/2026; e as assinaturas usadas acima, no `go doc` de cada versão.
 
 ## 9. Arquivos
 
@@ -253,6 +260,7 @@ As versões foram conferidas no proxy de módulos do Go em 14/12/2026, e as assi
 | A Fase 4 muda o emissor ou o segredo do JWT de funcionário (o login sai do monolito) | `JWT_ISSUERS` e `JWT_SECRET` configuráveis; avisar o grupo no PR |
 | HS256 obriga o Billing a ter o segredo que **assina** tokens | Segredo só por Secret/SSM; registrar o RS256 como melhoria para o grupo |
 | No deploy, o Kubernetes ainda manda tráfego por alguns instantes depois do SIGTERM | O prazo de 20 s cobre a maior parte; um `preStop` entra na spec de entrega |
+| O Billing não consulta o cadastro de usuários: quem for removido mantém o acesso até o token expirar (1 h nos tokens da Fase 3) | Aceito, para não acoplar o Billing a outro serviço |
 | O SonarCloud exige um projeto criado e o `SONAR_TOKEN` | Premissa do PRD; a task do CI começa conferindo isso |
 
 </notes>
