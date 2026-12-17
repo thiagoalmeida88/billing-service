@@ -2,7 +2,7 @@
 
 Microsserviço de **orçamento e pagamento** de uma oficina mecânica. Faz parte do Tech Challenge da Fase 4 da FIAP (16SOAT), junto com outros dois serviços: OS Service e Execução.
 
-> **Situação atual:** a fundação técnica está em implementação ([spec 001](specs/001-fundacao-billing/prd.md), [tasks](specs/001-fundacao-billing/tasks.md)). O serviço já sobe, mas ainda **não tem regra de negócio**: orçamento e pagamento começam na spec 002.
+> **Situação atual:** a fundação técnica está implementada ([spec 001](specs/001-fundacao-billing/prd.md), [tasks](specs/001-fundacao-billing/tasks.md)). O serviço já sobe, mas ainda **não tem regra de negócio**: orçamento e pagamento começam na spec 002.
 
 ## O que o serviço faz
 
