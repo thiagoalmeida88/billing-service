@@ -85,7 +85,13 @@ Antes de abrir o PR, dá para validar o YAML localmente com o `actionlint`, se e
 
 ## Notas da execução
 
-**Em andamento.** Em 2026-12-17, os arquivos foram escritos e revisados, e o `make check` passou localmente. Falta ver o pipeline rodar no GitHub.
+**Em andamento.** Em 2026-12-17, os arquivos foram escritos e revisados, e o `make check` passou localmente. Os passos 1 a 3 abaixo e a abertura do PR #3 estão feitos.
+
+**Primeira rodada no GitHub (PR #3):**
+- `check` passou, com 97,9% de cobertura, e `image` passou, com 15,1 MB e usuário `65532:65532`.
+- `sonar` reprovou pelo quality gate: três apontamentos de segurança no `ci.yml`. Cobertura do código novo: 97,1%. Comprova o caso "quality gate reprovado → `sonar` vermelho".
+- Corrigidos dois: o instalador do golangci-lint era executado direto do download e sem exigir HTTPS. Agora a soma SHA-256 dele é conferida antes.
+- O terceiro (`yaml:S2068`, senha fixa no código) é falso positivo: a `POSTGRES_PASSWORD` é gerada na hora pelo `openssl rand`. O dono precisa avaliá-lo no SonarCloud.
 
 **Passos do dono, nesta ordem (9.4):**
 1. Criar o projeto no SonarCloud, no plano Free, e desligar a análise automática.
@@ -98,7 +104,7 @@ Antes de abrir o PR, dá para validar o YAML localmente com o `actionlint`, se e
 
 **Decisões:**
 - **`cmd/` e `internal/bootstrap/` fora só da cobertura** (9.1, mudança proposta ao usuário antes de aplicar): o texto original os tirava também da análise, e o Sonar não procuraria problemas neles.
-- **Script de instalação do golangci-lint fixado por commit**, como as actions.
+- **Script de instalação do golangci-lint fixado por commit e por soma SHA-256.** Ao trocar a versão, atualizar os três valores no `ci.yml`.
 - **PR de fork ou do Dependabot:** o `sonar` falha, porque o GitHub não entrega o token. Não usar `pull_request_target`, que exporia o segredo.
 
 **Arquivo além da lista:** `techspec.md` (§8: actions de artefato, pedidas pela 9.2, e como as versões foram conferidas).
