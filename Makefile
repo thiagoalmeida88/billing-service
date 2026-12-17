@@ -10,7 +10,12 @@ API_SPEC := api/openapi.yaml
 API_CONFIG := api/oapi-codegen.yaml
 API_GEN := internal/adapter/primary/httpapi/api.gen.go
 
-.PHONY: check run migrate-up migrate-down generate generate-check fmt-check vet lint test test-integration cover vuln
+IMAGE := billing-service:local
+IMAGE_MAX_BYTES := 52428800
+# Projeto e porta próprios, para o smoke não mexer no ambiente de quem está desenvolvendo.
+SMOKE_COMPOSE := API_PORT=0 docker compose --project-name billing-smoke
+
+.PHONY: check run docker-build smoke migrate-up migrate-down generate generate-check fmt-check vet lint test test-integration cover vuln
 
 ## check: definição de pronto; o CI roda este mesmo alvo
 check:
@@ -23,9 +28,39 @@ check:
 	@$(MAKE) --no-print-directory cover
 	@$(MAKE) --no-print-directory vuln
 
-## run: sobe a API com as variáveis de ambiente de quem chama
+## run: sobe o Postgres, aplica as migrações e sobe a API no Docker
 run:
-	go run ./cmd/billing-api
+	docker compose up --build
+
+## docker-build: gera a imagem do serviço
+docker-build:
+	docker build --tag $(IMAGE) .
+
+## smoke: sobe o ambiente, confere a readiness e a imagem, e derruba tudo
+# O tamanho é o dos arquivos no contêiner: o do docker image inspect é o comprimido em
+# algumas instalações do Docker.
+smoke:
+	@$(SMOKE_COMPOSE) config --quiet
+	@finish() { \
+		status=$$?; trap - EXIT; trap '' INT TERM; set +e; \
+		if [ $$status -ne 0 ]; then $(SMOKE_COMPOSE) logs --no-color; fi; \
+		$(SMOKE_COMPOSE) down --volumes || [ $$status -ne 0 ] || status=1; \
+		exit $$status; \
+	}; \
+	trap finish EXIT; trap 'exit 130' INT TERM; set -e; \
+	$(SMOKE_COMPOSE) down --volumes; \
+	$(SMOKE_COMPOSE) up --build --detach; \
+	address=$$($(SMOKE_COMPOSE) port api 8080); \
+	curl --silent --show-error --fail --output /dev/null --max-time 5 \
+		--retry 30 --retry-delay 1 --retry-all-errors --retry-max-time 60 "http://$$address/v1/ready"; \
+	echo "GET /v1/ready: 200"; \
+	size=$$(docker export "$$($(SMOKE_COMPOSE) ps --quiet api)" | wc -c | tr -d ' '); \
+	echo "Imagem: $$size bytes (limite: $(IMAGE_MAX_BYTES))"; \
+	[ "$$size" -gt 0 ] || { echo "Não foi possível medir a imagem"; exit 1; }; \
+	[ "$$size" -lt $(IMAGE_MAX_BYTES) ] || { echo "A imagem passou do limite"; exit 1; }; \
+	user=$$(docker image inspect --format '{{.Config.User}}' $(IMAGE)); \
+	echo "Usuário da imagem: $$user"; \
+	case "$$user" in ""|root|root:*|0|0:*) echo "A imagem roda como root"; exit 1;; esac
 
 ## migrate-up: aplica as versões pendentes do esquema no banco da DATABASE_URL
 migrate-up:

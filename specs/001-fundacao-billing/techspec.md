@@ -124,7 +124,7 @@ Migração `000001_init` (`up` e `down`), com o corpo `SELECT 1;` e um comentár
 
 | Variável | Obrigatória | Padrão | Observação |
 |---|---|---|---|
-| `DATABASE_URL` | sim | — | Segredo; nunca aparece em log. Na forma de URL, `@` e `/` na senha precisam ser codificados (`%40`, `%2F`); sem isso, é recusada |
+| `DATABASE_URL` | sim | — | Segredo; nunca aparece em log. Na forma de URL, `@` e `/` na senha precisam ser codificados (`%40`, `%2F`); sem isso, é recusada. Sem senha na URL, o pgx usa a `PGPASSWORD`, como faz o `compose.yaml` |
 | `JWT_SECRET` | sim | — | ≥ 32 caracteres, como na Lambda; nunca aparece em log |
 | `JWT_ISSUERS` | não | `techchallenge-auth-lambda,techchallenge-app` | Lista separada por vírgula |
 | `HTTP_ADDR` | não | `:8080` | |

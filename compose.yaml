@@ -1,0 +1,54 @@
+# Ambiente local. Os segredos vêm do shell ou de um .env local, e nunca deste arquivo.
+name: billing-service
+
+x-billing: &billing
+  build: .
+  image: billing-service:local
+
+x-database-environment: &database-environment
+  DATABASE_URL: postgres://billing@postgres:5432/billing?sslmode=disable
+  # Separada da URL, para a senha aceitar qualquer caractere sem codificação. O pgx lê a
+  # PGPASSWORD quando a URL não tem senha.
+  PGPASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no shell ou no .env}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: billing
+      POSTGRES_DB: billing
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no shell ou no .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # Pelo TCP: durante a inicialização, o Postgres já responde no socket local, mas
+      # ainda não aceita conexões de outros contêineres.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "billing", "-d", "billing"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *billing
+    command: ["migrate", "up"]
+    environment: *database-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *billing
+    environment:
+      <<: *database-environment
+      JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET (no mínimo 32 caracteres) no shell ou no .env}
+    ports:
+      # Só nesta máquina. Com API_PORT=0, o Docker escolhe uma porta livre.
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    # Acima do SHUTDOWN_TIMEOUT padrão (20 s); o do Compose é de 10 s.
+    stop_grace_period: 25s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-data:

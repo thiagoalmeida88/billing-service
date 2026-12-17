@@ -1,0 +1,17 @@
+# Segredos e configuração local
+**/.env
+**/.env.*
+.claude
+.obsidian
+
+# Fora do binário
+.git
+.github
+docs
+specs
+**/*_test.go
+
+# Build e cobertura
+bin
+dist
+coverage*
