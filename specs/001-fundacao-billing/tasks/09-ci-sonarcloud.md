@@ -13,8 +13,8 @@ Ao fim desta task, todo PR para a `main` roda o mesmo `make check` que o desenvo
 ## Pré-requisitos (manuais, do dono do repositório)
 
 - [x] Remoto `origin` no GitHub configurado. O push é feito pelo usuário.
-- [ ] Projeto criado no SonarCloud, com a análise automática **desligada** (a análise vem do CI).
-- [ ] Segredo `SONAR_TOKEN` cadastrado no repositório do GitHub.
+- [x] Projeto criado no SonarCloud, com a análise automática **desligada** (a análise vem do CI).
+- [x] Segredo `SONAR_TOKEN` cadastrado no repositório do GitHub.
 
 <requirements>
 
@@ -41,7 +41,7 @@ Ao fim desta task, todo PR para a `main` roda o mesmo `make check` que o desenvo
   - Job `sonar` (depende do `check`): baixa o `coverage.out` e roda `SonarSource/sonarqube-scan-action` com o `SONAR_TOKEN`.
   - Job `image` (depende do `check`): gera `POSTGRES_PASSWORD` e `JWT_SECRET` aleatórios no próprio passo (`openssl rand -hex 32`) e roda `make smoke`.
 - [x] 9.3 Fixar cada action por **SHA do commit**, com a versão num comentário (TechSpec §8). Obter o SHA com `gh api repos/<owner>/<action>/git/ref/tags/<versão>`.
-- [ ] 9.4 Instruções para o dono: proteger a `main` com PR obrigatório e os checks `check`, `sonar` e `image` como exigidos (RNF-10 do enunciado). Registrar nas notas que isso foi feito.
+- [x] 9.4 Instruções para o dono: proteger a `main` com PR obrigatório e os checks `check`, `sonar` e `image` como exigidos (RNF-10 do enunciado). Registrar nas notas que isso foi feito.
 - [x] 9.5 `README.md`: criar a seção "Qualidade" com os badges do CI, do quality gate e da cobertura, e o link do projeto no SonarCloud. É a evidência de cobertura que o enunciado pede (p.5).
 
 <critical>
@@ -57,11 +57,11 @@ Ao fim desta task, todo PR para a `main` roda o mesmo `make check` que o desenvo
 
 ## Critérios de pronto
 
-- [ ] Um PR com `make check` verde mostra os três checks verdes e a cobertura no SonarCloud (RF-10, RNF-02)
-- [ ] Um PR de teste que derruba a cobertura abaixo de 80% fica vermelho e não pode ser mesclado. Fechar o PR sem merge depois (RF-10)
-- [ ] O job `image` falha se a imagem passar de 50 MB (RNF-05)
+- [x] Um PR com `make check` verde mostra os três checks verdes e a cobertura no SonarCloud (RF-10, RNF-02)
+- [x] Um PR de teste que derruba a cobertura abaixo de 80% fica vermelho e não pode ser mesclado. Fechar o PR sem merge depois (RF-10)
+- [x] O job `image` falha se a imagem passar de 50 MB (RNF-05)
 - [x] Nenhum segredo no workflow; só `secrets.SONAR_TOKEN` e valores gerados na hora (RNF-04)
-- [ ] Proteção da `main` configurada pelo dono (manual)
+- [x] Proteção da `main` configurada pelo dono (manual)
 - [ ] O `README.md` mostra a cobertura, com link para o SonarCloud (RNF-02)
 - [x] `make check` passa
 - [x] Revisão aprovada (`reviews/09.md`)
@@ -85,13 +85,21 @@ Antes de abrir o PR, dá para validar o YAML localmente com o `actionlint`, se e
 
 ## Notas da execução
 
-**Em andamento.** Em 2026-12-17, os arquivos foram escritos e revisados, e o `make check` passou localmente. Os passos 1 a 3 abaixo e a abertura do PR #3 estão feitos.
+**Em andamento.** Em 2026-12-17, os arquivos foram escritos e revisados, e o `make check` passou localmente. Os passos 1 a 6 abaixo estão feitos. Falta o 7, que depende do merge do PR #3.
 
 **Primeira rodada no GitHub (PR #3):**
 - `check` passou, com 97,9% de cobertura, e `image` passou, com 15,1 MB e usuário `65532:65532`.
 - `sonar` reprovou pelo quality gate: três apontamentos de segurança no `ci.yml`. Cobertura do código novo: 97,1%. Comprova o caso "quality gate reprovado → `sonar` vermelho".
 - Corrigidos dois: o instalador do golangci-lint era executado direto do download e sem exigir HTTPS. Agora a soma SHA-256 dele é conferida antes.
-- O terceiro (`yaml:S2068`, senha fixa no código) é falso positivo: a `POSTGRES_PASSWORD` é gerada na hora pelo `openssl rand`. O dono precisa avaliá-lo no SonarCloud.
+- O terceiro (`yaml:S2068`, senha fixa no código) é falso positivo: a `POSTGRES_PASSWORD` é gerada na hora pelo `openssl rand`. O dono o marcou como falso positivo no SonarCloud.
+
+**Segunda rodada (PR #3):** `check`, `sonar` e `image` verdes. Nenhum apontamento aberto, e 97,1% de cobertura no código novo.
+
+**PR de teste (#4, fechado sem merge):** um pacote sem testes derrubou a cobertura para 47,5%. O `check` reprovou, `sonar` e `image` foram pulados, e o GitHub bloqueou o merge.
+
+**Proteção da `main`, conferida pela API do GitHub:** exige PR, os três checks e a branch atualizada, inclusive de administradores.
+
+**Limite de 50 MB:** o job `image` roda o `make smoke`, que reprova acima do limite (testado localmente com 1 byte, na 8.0). A reprovação não foi provocada no CI.
 
 **Passos do dono, nesta ordem (9.4):**
 1. Criar o projeto no SonarCloud, no plano Free, e desligar a análise automática.
