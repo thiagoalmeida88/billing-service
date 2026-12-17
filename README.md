@@ -120,6 +120,22 @@ A resposta é `200` com `{"status":"ok"}`. Fora `/v1/health` e `/v1/ready`, toda
 | `make smoke` | Confere a imagem e o ambiente do zero, sem mexer no que o `make run` criou |
 | `docker compose run --rm migrate migrate down` | Desfaz a última migração do banco local |
 
+## Qualidade
+
+[![CI](https://github.com/thiagoalmeida88/billing-service/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/thiagoalmeida88/billing-service/actions/workflows/ci.yml)
+[![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=thiagoalmeida88_billing-service&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=thiagoalmeida88_billing-service)
+[![Cobertura](https://sonarcloud.io/api/project_badges/measure?project=thiagoalmeida88_billing-service&metric=coverage)](https://sonarcloud.io/summary/new_code?id=thiagoalmeida88_billing-service)
+
+Todo PR para a `main` passa por três checks no GitHub Actions:
+
+| Check | O que confere |
+|---|---|
+| `check` | `make check`: formatação, lint, testes unitários e de integração, cobertura mínima de 80%, vulnerabilidades e código gerado |
+| `sonar` | Análise e cobertura no [SonarCloud](https://sonarcloud.io/summary/new_code?id=thiagoalmeida88_billing-service). Reprova se o quality gate falhar |
+| `image` | `make smoke`: sobe o ambiente e confere a resposta da API, o tamanho da imagem (menos de 50 MB) e se ela roda sem root |
+
+A cobertura não conta o código gerado, o `main` nem a montagem das dependências (`internal/bootstrap/`). O `main` e a montagem continuam na análise do SonarCloud.
+
 ## Como contribuir
 
 O projeto usa *Spec-Driven Development* (SDD): primeiro se escreve o que será feito e como, e só depois o código. Cada etapa passa por aprovação humana.

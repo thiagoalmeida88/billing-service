@@ -202,8 +202,9 @@ Dublês feitos à mão: `fakeReadinessChecker`, `fakeHealthProbe`. Os tokens de 
 | `golangci-lint` (binário, não vai no `go.mod`) | v2.16.0 | GPL-3.0 (ferramenta, não é linkada) | Lint e `depguard`; instalado pelo script oficial no CI |
 | Imagens `golang:1.27.5`, `gcr.io/distroless/static-debian13:nonroot`, `postgres:17-alpine` | — | BSD / Apache-2.0 / PostgreSQL | Build, execução e banco local |
 | Actions `checkout` v7, `setup-go` v7, `SonarSource/sonarqube-scan-action` v8 | v7.0.1 / v7.1.0 / v8.5.1 | MIT / MIT / LGPL-3.0 | CI; fixadas por SHA no workflow |
+| Actions `upload-artifact` v7, `download-artifact` v8 | v7.0.2 / v8.0.2 | MIT / MIT | Levam o `coverage.out` do job `check` para o `sonar`, sem repetir os testes; fixadas por SHA |
 
-As versões foram conferidas no proxy de módulos do Go em 14/12/2026, e as assinaturas usadas acima, no `go doc` de cada versão.
+As versões das bibliotecas foram conferidas no proxy de módulos do Go em 14/12/2026; as das actions, nas tags do GitHub, em 17/12/2026; e as assinaturas usadas acima, no `go doc` de cada versão.
 
 ## 9. Arquivos
 

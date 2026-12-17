@@ -25,7 +25,7 @@ Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluída (com `make che
 | [x] | [6.0 Readiness com Postgres](tasks/06-readiness-postgres.md) | medium | 3.0 | sim, com 4.0 e 5.0 | [Aprovada com ressalvas](reviews/06.md) |
 | [x] | [7.0 Migrações e subcomando migrate](tasks/07-migracoes-subcomando.md) | medium | 6.0 | não | [Aprovada com ressalvas](reviews/07.md) |
 | [x] | [8.0 Dockerfile e ambiente local](tasks/08-dockerfile-ambiente-local.md) | medium | 7.0 | não | [Aprovada com ressalvas](reviews/08.md) |
-| [ ] | [9.0 CI com SonarCloud](tasks/09-ci-sonarcloud.md) | medium | 8.0 | não | — |
+| [~] | [9.0 CI com SonarCloud](tasks/09-ci-sonarcloud.md) | medium | 8.0 | não | — |
 
 <requirements>
 
