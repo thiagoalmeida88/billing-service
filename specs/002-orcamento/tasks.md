@@ -19,7 +19,7 @@ Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluída (com `make che
 |---|---|---|---|---|---|
 | [x] | [1.0 Domínio: dinheiro e orçamento](tasks/01-dominio-orcamento.md) | medium | — | — | [Aprovada com ressalvas](reviews/01.md) |
 | [x] | [2.0 Portas e casos de uso](tasks/02-portas-casos-de-uso.md) | medium | 1.0 | não | [Aprovada com ressalvas](reviews/02.md) |
-| [ ] | [3.0 Banco: sqlc, migração e repositório](tasks/03-banco-sqlc-repositorio.md) | high | 2.0 | não | — |
+| [x] | [3.0 Banco: sqlc, migração e repositório](tasks/03-banco-sqlc-repositorio.md) | high | 2.0 | não | [Aprovada com ressalvas](reviews/03.md) |
 | [ ] | [4.0 API de consulta, aprovação e recusa](tasks/04-api-consulta-decisao.md) | high | 3.0 | não | — |
 | [ ] | [5.0 Rotas de desenvolvimento](tasks/05-rotas-desenvolvimento.md) | medium | 4.0 | sim, com 6.0 | — |
 | [ ] | [6.0 Seed de exemplo](tasks/06-seed.md) | low | 4.0 | sim, com 5.0 | — |
@@ -32,19 +32,19 @@ Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluída (com `make che
 | Requisito | Task(s) | Teste(s) que comprovam |
 |---|---|---|
 | RF-01 | 1.0, 2.0, 5.0 | 1.0: `TestNew/RF-01 ...` · `TestNewInvalid/RF-01 ...` · `TestNewAcceptsLimits` · `TestItemTypeValid` · 2.0: `TestPrice/RF-01 ...` · `TestPriceFailures/RF-01 ...` |
-| RF-02 | 1.0, 2.0, 3.0, 5.0, 7.0 | 1.0: `TestSupersede/RF-02 ...` · `TestCanBeReplaced/RF-02 ...` · `TestApprove/RF-02 ...` · `TestReject/RF-02 ...` · 2.0: `TestPrice/RF-02 ...` · `TestApproveOutcomes/RF-02 ...` · `TestPriceFailures/RF-02 ...` |
+| RF-02 | 1.0, 2.0, 3.0, 5.0, 7.0 | 1.0: `TestSupersede/RF-02 ...` · `TestCanBeReplaced/RF-02 ...` · `TestApprove/RF-02 ...` · `TestReject/RF-02 ...` · 2.0: `TestPrice/RF-02 ...` · `TestApproveOutcomes/RF-02 ...` · `TestPriceFailures/RF-02 ...` · 3.0: `TestBudgetStoreRoundTrip/RF-02 ...` · `TestBudgetStoreServiceOrder/RF-02 ...` · `TestRunMigrate` |
 | RF-03 | 1.0, 2.0, 4.0, 7.0 | 1.0: `TestOwnedBy/RF-03 ...` · 2.0: `TestGet/RF-03 ...` · `TestGetView/RF-03 ...` · `TestGetCurrent/RF-03 ...` |
 | RF-04 | 1.0, 2.0, 4.0, 7.0 | 1.0: `TestApprove/RF-04 ...` · `TestTransitionsRejectAZeroInstant/RF-04 ...` · 2.0: `TestApprove/RF-04 ...` · `TestApproveOutcomes/RF-04 ...` |
 | RF-05 | 1.0, 2.0, 4.0, 7.0 | 1.0: `TestReject/RF-05 ...` · `TestRejectWithInvalidReasonNamesTheField` · `TestRejectionReasonValid` · 2.0: `TestReject/RF-05 ...` · `TestGetView/RF-05 ...` |
-| RF-06 | 1.0, 2.0, 4.0, 7.0 | 1.0: `TestStatus/RF-06 ...` · `TestApprove/RF-06 ...` · `TestRehydrateKeepsTheStoredStatusUntilTheDeadline` · 2.0: `TestGetView/RF-06 ...` · `TestApproveOutcomes/RF-06 ...` |
-| RF-07 | 1.0, 2.0, 3.0, 5.0 | 1.0: `TestCancel/RF-07 ...` · 2.0: `TestCancel/RF-07 ...` · `TestCancelFailures/RF-07 ...` · `TestPrice/RF-07 ...` |
+| RF-06 | 1.0, 2.0, 4.0, 7.0 | 1.0: `TestStatus/RF-06 ...` · `TestApprove/RF-06 ...` · `TestRehydrateKeepsTheStoredStatusUntilTheDeadline` · `TestStoredStatusIgnoresTheValidity` · 2.0: `TestGetView/RF-06 ...` · `TestApproveOutcomes/RF-06 ...` |
+| RF-07 | 1.0, 2.0, 3.0, 5.0 | 1.0: `TestCancel/RF-07 ...` · 2.0: `TestCancel/RF-07 ...` · `TestCancelFailures/RF-07 ...` · `TestPrice/RF-07 ...` · 3.0: `TestBudgetStoreServiceOrder/RF-07 ...` · `TestBudgetStoreSerializesTheServiceOrder` |
 | RF-08 | 5.0, 6.0 | |
 | RN-01 | 1.0 | 1.0: `TestStatusValid` · `TestErrorsAreDistinctForRN01` · `TestApprove` · `TestReject` |
 | RN-02 | 1.0, 2.0 | 1.0: `TestSupersede/RN-02 ...` · `TestCanBeReplaced/RN-02 ...` · 2.0: `TestPrice/RN-02 ...` |
-| RN-03 | 1.0, 3.0 | 1.0: `TestSupersede/RN-03 ...` |
+| RN-03 | 1.0, 3.0 | 1.0: `TestSupersede/RN-03 ...` · 3.0: `TestBudgetStoreServiceOrder/RN-03 ...` |
 | RN-04 | 1.0 | 1.0: `TestMul/RN-04 ...` · `TestNew/RN-04 ...` · `TestItemsReturnsACopy` |
-| RNF-01 | 1.0, 3.0 | 1.0: `TestAdd/RNF-01 ...` · `TestMul/RNF-01 ...` · `TestNewInvalid/RNF-01 ...` · `TestRehydrateItemKeepsCentsForRNF01` |
-| RNF-02 | 2.0, 3.0, 4.0 | 2.0: `TestApproveOutcomes/RNF-02 ...` (com fake) |
+| RNF-01 | 1.0, 3.0 | 1.0: `TestAdd/RNF-01 ...` · `TestMul/RNF-01 ...` · `TestNewInvalid/RNF-01 ...` · `TestRehydrateItemKeepsCentsForRNF01` · 3.0: `TestBudgetStoreRoundTrip/RNF-01 ...` |
+| RNF-02 | 2.0, 3.0, 4.0 | 2.0: `TestApproveOutcomes/RNF-02 ...` (com fake) · 3.0: `TestBudgetStoreUpdate/RNF-02 ...` (Postgres real) |
 | RNF-03 | 4.0, 5.0 | |
 | RNF-04 | 4.0, 5.0 | `make generate-check`, dentro do `make check` |
 | RNF-05 | 2.0, 4.0, 5.0 | 2.0: `TestBudgetLogPrivacy` |

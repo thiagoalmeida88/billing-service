@@ -174,6 +174,10 @@ func (b *Budget) Status(now time.Time) Status {
 	return b.status
 }
 
+// StoredStatus devolve o estado como deve ser gravado, sem aplicar a validade. Serve para a
+// persistência; para mostrar o orçamento, use Status(now).
+func (b *Budget) StoredStatus() Status { return b.status }
+
 // Approve aprova o orçamento (RF-04). Aprovar de novo não muda nada e devolve changed
 // false. Devolve ErrSuperseded, ErrExpired ou ErrInvalidTransition se o orçamento não
 // puder mais ser aprovado.
@@ -235,11 +239,12 @@ func (b *Budget) checkDecidable(now time.Time) error {
 	}
 }
 
-// Cancel cancela o orçamento em qualquer estado, porque a OS foi cancelada (RF-07).
-// Cancelar de novo não muda nada e devolve false. O now não pode ser zero: o instante
-// zerado significa "não ocorreu".
+// Cancel cancela o orçamento porque a OS foi cancelada (RF-07). Um orçamento recusado não
+// muda: a recusa já encerrou a revisão, e ela fica no histórico como recusada. Cancelar de
+// novo também não muda nada. Nos dois casos, devolve false. O now não pode ser zero: o
+// instante zerado significa "não ocorreu".
 func (b *Budget) Cancel(now time.Time) (changed bool) {
-	if b.status == StatusCanceled {
+	if b.status == StatusCanceled || b.status == StatusRejected {
 		return false
 	}
 

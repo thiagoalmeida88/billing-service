@@ -19,7 +19,7 @@ Ao fim desta task, o agregado `Budget` nasce válido, calcula o total em centavo
 - RF-04: aprovar um orçamento pendente e dentro da validade grava a data; aprovar de novo não muda nada; nos outros estados, a aprovação é recusada.
 - RF-05: recusar exige um motivo da lista fixa e grava o motivo e a data.
 - RF-06: depois de 48 h sem resposta, o estado lido é expirado, e aprovar ou recusar é recusado.
-- RF-07: cancelar funciona em qualquer estado, e cancelar de novo não muda nada.
+- RF-07: cancelar funciona em qualquer estado exceto recusado (mudança da task 3.0), e cancelar de novo não muda nada.
 - RN-01, RN-03 e RN-04: os cinco estados, um orçamento valendo por OS (o não substituído) e o total como soma de quantidade × preço.
 - RNF-01: dinheiro em `int64`, sem `float` e sem arredondamento.
 

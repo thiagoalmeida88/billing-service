@@ -355,7 +355,6 @@ func TestCancel(t *testing.T) {
 		{name: "RF-07 cancels a pending budget", now: beforeDeadline},
 		{name: "RF-07 cancels an expired budget", now: deadline},
 		{name: "RF-07 cancels an approved budget", setup: approve, now: beforeDeadline},
-		{name: "RF-07 cancels a rejected budget", setup: reject, now: beforeDeadline},
 		{name: "RF-07 cancels a superseded budget", setup: supersede, now: beforeDeadline},
 	}
 
@@ -377,6 +376,20 @@ func TestCancel(t *testing.T) {
 			assert.Error(t, err, "RF-07 a canceled budget cannot be approved")
 		})
 	}
+
+	t.Run("RF-07 a rejected budget is not canceled and stays in the history", func(t *testing.T) {
+		t.Parallel()
+
+		b := newBudget(t)
+		reject(t, b)
+
+		changed := b.Cancel(beforeDeadline)
+
+		assert.False(t, changed)
+		assert.Equal(t, budget.StatusRejected, b.Status(beforeDeadline))
+		assert.Equal(t, budget.ReasonPriceTooHigh, b.RejectionReason())
+		assert.True(t, b.CanceledAt().IsZero())
+	})
 
 	t.Run("RF-07 canceling again changes nothing", func(t *testing.T) {
 		t.Parallel()
@@ -566,6 +579,15 @@ func TestRehydrate(t *testing.T) {
 	assert.Equal(t, 7, b.Version())
 	require.Len(t, b.Items(), 1)
 	assert.Equal(t, 3, b.Items()[0].Quantity(), "changing the input slice does not change the budget")
+}
+
+func TestStoredStatusIgnoresTheValidity(t *testing.T) {
+	t.Parallel()
+
+	b := newBudget(t)
+
+	assert.Equal(t, budget.StatusExpired, b.Status(deadline))
+	assert.Equal(t, budget.StatusPendingApproval, b.StoredStatus(), "RF-06 the expiration is not stored")
 }
 
 func TestRehydrateKeepsTheStoredStatusUntilTheDeadline(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
@@ -56,10 +57,22 @@ func TestRunMigrate(t *testing.T) {
 	require.NoError(t, bootstrap.Run(t.Context(), []string{"migrate", "up"}), "RF-07 nothing to apply is not an error")
 	version, dirty, err := m.Version()
 	require.NoError(t, err)
-	assert.Equal(t, uint(1), version)
+	assert.Equal(t, uint(2), version)
 	assert.False(t, dirty)
+	budgetTables := []string{"budgets", "budget_items", "canceled_service_orders"}
+	for _, table := range budgetTables {
+		assert.True(t, tableExists(t, databaseURL, table), "spec 002 RF-02 creates %s", table)
+	}
 
 	require.NoError(t, bootstrap.Run(t.Context(), []string{"migrate", "down"}), "RF-07 undoes the last version")
+	version, _, err = m.Version()
+	require.NoError(t, err)
+	assert.Equal(t, uint(1), version)
+	for _, table := range budgetTables {
+		assert.False(t, tableExists(t, databaseURL, table), "spec 002 RF-02 the down drops %s", table)
+	}
+
+	require.NoError(t, bootstrap.Run(t.Context(), []string{"migrate", "down"}))
 	_, _, err = m.Version()
 	require.ErrorIs(t, err, database.ErrNoVersion)
 
@@ -75,4 +88,17 @@ func TestRunMigrate(t *testing.T) {
 		err := bootstrap.Run(t.Context(), []string{"migrate", direction})
 		require.ErrorContains(t, err, "Dirty database version 1", "RF-07 migrate %s must report the failure", direction)
 	}
+}
+
+func tableExists(t *testing.T, url, table string) bool {
+	t.Helper()
+
+	conn, err := pgx.Connect(t.Context(), url)
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, conn.Close(t.Context())) }()
+
+	var exists bool
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT to_regclass($1) IS NOT NULL", table).Scan(&exists))
+
+	return exists
 }

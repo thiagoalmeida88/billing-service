@@ -18,6 +18,7 @@ func TestMigrations(t *testing.T) {
 	files, err := fs.Glob(db.Migrations, "migrations/*")
 	require.NoError(t, err)
 	require.Contains(t, files, "migrations/000001_init.up.sql", "RF-07")
+	require.Contains(t, files, "migrations/000002_budgets.up.sql", "spec 002 RF-02")
 
 	// O golang-migrate ignora em silêncio um arquivo com o nome fora do padrão.
 	name := regexp.MustCompile(`^migrations/\d{6}_[a-z0-9_]+\.(up|down)\.sql$`)

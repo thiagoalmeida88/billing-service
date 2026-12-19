@@ -13,7 +13,8 @@ import (
 )
 
 // maxCancelAttempts limita as tentativas do cancelamento quando uma aprovação ou recusa
-// grava o mesmo orçamento ao mesmo tempo. O cancelamento vence porque vale em qualquer estado.
+// grava o mesmo orçamento ao mesmo tempo. Na nova tentativa, o orçamento é relido: se tiver
+// sido aprovado, é cancelado; se tiver sido recusado, fica como está.
 const maxCancelAttempts = 3
 
 // Budgets implementa os casos de uso do orçamento.
@@ -221,9 +222,9 @@ func (s *Budgets) Price(ctx context.Context, in port.PricedServiceOrder) (port.B
 	return toView(result, now), created, nil
 }
 
-// Cancel guarda o cancelamento da OS e cancela o orçamento atual, em qualquer estado
-// (RF-07). Se uma aprovação gravar o orçamento ao mesmo tempo, a transação inteira roda de
-// novo, relendo o orçamento.
+// Cancel guarda o cancelamento da OS e cancela o orçamento atual, exceto se ele estiver
+// recusado, porque a recusa fica no histórico (RF-07). Se uma aprovação gravar o orçamento
+// ao mesmo tempo, a transação inteira roda de novo, relendo o orçamento.
 func (s *Budgets) Cancel(ctx context.Context, serviceOrderID string) error {
 	if err := budget.CheckServiceOrderID(serviceOrderID); err != nil {
 		return fmt.Errorf("cancel service order: %w", err)

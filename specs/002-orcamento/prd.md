@@ -150,7 +150,7 @@ Cenário: expiração
 
 ### RF-07: Cancelar com a OS
 
-Quando a OS é cancelada, o orçamento atual é cancelado, em qualquer estado. Se o cancelamento chegar antes do orçamento, ele é guardado, e o orçamento daquela OS não é criado depois. Repetir o cancelamento não muda nada.
+Quando a OS é cancelada, o orçamento atual é cancelado, em qualquer estado exceto recusado: o recusado fica no histórico como recusado. Se o cancelamento chegar antes do orçamento, ele é guardado, e o orçamento daquela OS não é criado depois. Repetir o cancelamento não muda nada.
 
 **Critérios de aceite**
 

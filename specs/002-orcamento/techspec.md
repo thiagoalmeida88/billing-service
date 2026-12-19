@@ -111,10 +111,10 @@ type ServiceOrderTx interface {
 ### 3.2 Domínio
 
 - **`budget.New(NewParams)`** confere: IDs externos com 1 a 64 caracteres de `[A-Za-z0-9._-]`; `revision ≥ 1`; 1 a 100 itens com tipo `SERVICE` ou `PART`, descrição de 1 a 200 caracteres, quantidade de 1 a 9.999 e preço ≥ 0; total > 0, sem overflow. O erro é um `*ValidationError{Field, Reason}`, com `errors.Is(err, ErrInvalid)`. Nasce `PENDING_APPROVAL`, com `validUntil = now + validade`. **`Rehydrate`** reconstrói sem reaplicar as regras.
-- **`Status(now)`** devolve `EXPIRED` se o estado gravado é `PENDING_APPROVAL` e `now ≥ validUntil` (RF-06).
+- **`Status(now)`** devolve `EXPIRED` se o estado gravado é `PENDING_APPROVAL` e `now ≥ validUntil` (RF-06). **`StoredStatus()`** devolve o estado gravado, sem a validade, para a persistência (acrescentado na task 3.0).
 - **`Approve(now) (changed bool, err error)`**: já aprovado dá `false, nil`; substituído, `ErrSuperseded`; expirado, `ErrExpired`; outro estado, `ErrInvalidTransition`.
 - **`Reject(reason, now)`**: mesmas regras, idempotente com o mesmo motivo. Motivos: `PRICE_TOO_HIGH`, `NOT_NOW`, `ELSEWHERE`, `OTHER`.
-- **`Cancel(now) bool`**, em qualquer estado. **`Supersede(now)`** marca `supersededAt` sem mudar o estado. **`CanBeReplaced()`** dá `ErrAlreadyApproved` (RN-02). **`OwnedBy(customerID)`**.
+- **`Cancel(now) bool`**, em qualquer estado exceto `REJECTED`, que fica no histórico (decisão de 2026-12-18, na task 3.0). **`Supersede(now)`** marca `supersededAt` sem mudar o estado. **`CanBeReplaced()`** dá `ErrAlreadyApproved` (RN-02). **`OwnedBy(customerID)`**.
 - **Erros:** `ErrNotFound`, `ErrInvalid`, `ErrInvalidTransition`, `ErrExpired`, `ErrSuperseded`, `ErrAlreadyApproved`, `ErrServiceOrderCanceled`, `ErrConflict`.
 
 **`Price`**, em `WithServiceOrder`: OS cancelada dá `ErrServiceOrderCanceled`; revisão ≤ a atual devolve a atual com `created=false`; senão, `CanBeReplaced`, `Supersede` e `Update` na atual e `Insert` na nova. **`Cancel`**, também em `WithServiceOrder`: `MarkCanceled`, depois `Cancel` e `Update` na atual. Se uma aprovação ganhar a corrida (`ErrConflict`), repete até 3 vezes.

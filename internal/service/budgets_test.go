@@ -208,14 +208,13 @@ func (tx *fakeTx) Update(_ context.Context, b *budget.Budget) error { return tx.
 
 func clone(b *budget.Budget, version int) *budget.Budget {
 	return budget.Rehydrate(budget.RehydrateParams{
-		ID:             b.ID(),
-		ServiceOrderID: b.ServiceOrderID(),
-		CustomerID:     b.CustomerID(),
-		Revision:       b.Revision(),
-		Items:          b.Items(),
-		Total:          b.Total(),
-		// Com o instante zerado, nenhuma validade venceu: Status devolve o estado gravado.
-		Status:          b.Status(time.Time{}),
+		ID:              b.ID(),
+		ServiceOrderID:  b.ServiceOrderID(),
+		CustomerID:      b.CustomerID(),
+		Revision:        b.Revision(),
+		Items:           b.Items(),
+		Total:           b.Total(),
+		Status:          b.StoredStatus(),
 		RejectionReason: b.RejectionReason(),
 		CreatedAt:       b.CreatedAt(),
 		ValidUntil:      b.ValidUntil(),
@@ -842,6 +841,26 @@ func TestCancel(t *testing.T) {
 		require.NoError(t, f.svc.Cancel(t.Context(), "os-1"))
 
 		assert.Equal(t, budget.StatusCanceled, f.repo.stored(t, b.ID()).Status(f.now))
+	})
+
+	t.Run("RF-07 a rejected budget stays rejected, and the cancellation is kept", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFixture(t)
+		b := f.pending(t, "os-1", 1)
+		_, err := f.svc.Reject(t.Context(), owner, b.ID(), budget.ReasonNotNow)
+		require.NoError(t, err)
+		updates := f.repo.updates
+
+		require.NoError(t, f.svc.Cancel(t.Context(), "os-1"))
+
+		stored := f.repo.stored(t, b.ID())
+		assert.Equal(t, budget.StatusRejected, stored.Status(f.now))
+		assert.Equal(t, updates, f.repo.updates, "RF-07 the rejected budget is not written")
+		assert.Contains(t, f.repo.canceled, "os-1")
+		assert.NotContains(t, f.log.String(), "budget_canceled")
+		_, _, err = f.svc.Price(t.Context(), priced("os-1", 2))
+		assert.ErrorIs(t, err, budget.ErrServiceOrderCanceled, "RF-07 no new revision after the cancellation")
 	})
 
 	t.Run("RF-07 keeps the cancellation of a service order without budget", func(t *testing.T) {
