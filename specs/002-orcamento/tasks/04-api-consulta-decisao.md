@@ -40,6 +40,7 @@ Ao fim desta task, as quatro rotas de orçamento estão no contrato, implementad
 - [ ] 4.5 `internal/platform/config/config.go`: `BUDGET_VALIDITY`, entre `1m` e `168h`.
 - [ ] 4.6 `internal/bootstrap/run.go`: montar `BudgetStore` → `service.Budgets` → `Server`, com `time.Now` e `uuid.NewV7`.
 - [ ] 4.7 Testes unitários do handler com fakes das portas e testes de integração da API com Postgres.
+- [ ] 4.8 Pendência da task 2.0: um decorador de `slog.Handler` no `httpapi` que acrescenta o `request_id` do contexto a todo log, montado no `bootstrap` no logger passado ao `service.Budgets`. Ele fica no `httpapi`, dono da chave do request ID, porque o adapter não pode importar `platform`.
 
 <critical>
 

@@ -611,3 +611,35 @@ func manyItems(n int) []budget.ItemParams {
 
 	return items
 }
+
+func TestCheckServiceOrderID(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		id      string
+		wantErr bool
+	}{
+		{name: "RF-07 accepts a valid service order ID", id: "os-1"},
+		{name: "RF-07 accepts 64 characters", id: strings.Repeat("a", 64)},
+		{name: "RF-07 rejects an empty ID", id: "", wantErr: true},
+		{name: "RF-07 rejects invalid characters", id: "os/1", wantErr: true},
+		{name: "RF-07 rejects 65 characters", id: strings.Repeat("a", 65), wantErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := budget.CheckServiceOrderID(tc.id)
+
+			if !tc.wantErr {
+				assert.NoError(t, err)
+				return
+			}
+			var verr *budget.ValidationError
+			require.ErrorAs(t, err, &verr)
+			assert.Equal(t, "serviceOrderId", verr.Field)
+		})
+	}
+}

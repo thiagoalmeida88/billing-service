@@ -17,6 +17,8 @@ const (
 // cliente e o de referência do item. O formato deles não é fixado pelo catálogo do grupo.
 var externalID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
+const externalIDRule = "must have 1 to 64 characters among letters, digits, '.', '_' and '-'"
+
 // ItemParams são os dados de um item, como chegam da OS precificada.
 type ItemParams struct {
 	Type           ItemType
@@ -41,7 +43,7 @@ func newItem(p ItemParams) (Item, *ValidationError) {
 	case !p.Type.Valid():
 		return Item{}, invalid("type", "must be SERVICE or PART")
 	case !externalID.MatchString(p.ReferenceID):
-		return Item{}, invalid("referenceId", "must have 1 to 64 characters among letters, digits, '.', '_' and '-'")
+		return Item{}, invalid("referenceId", externalIDRule)
 	case !validDescription(p.Description):
 		return Item{}, invalid("description", "must have 1 to 200 characters and not be blank")
 	case p.Quantity < 1 || p.Quantity > maxQuantity:

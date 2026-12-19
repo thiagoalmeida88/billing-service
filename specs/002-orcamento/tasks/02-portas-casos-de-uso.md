@@ -30,12 +30,12 @@ Ao fim desta task, os casos de uso de consultar, aprovar, recusar, criar e cance
 
 ## Subtarefas
 
-- [ ] 2.1 `internal/port/incoming.go`: `BudgetQueries`, `BudgetDecisions`, `ServiceOrderEvents`, `Actor`, `ActorKind`, os papéis (`RoleAttendant`, `RoleMechanic`, `RoleAdmin`), `PricedServiceOrder`, `BudgetView` e `ErrForbidden`.
-- [ ] 2.2 `internal/port/outgoing.go`: `BudgetRepository`, `ServiceOrderUnitOfWork` e `ServiceOrderTx`.
-- [ ] 2.3 `internal/service/budgets.go`: `NewBudgets(...)` e os métodos `Get`, `GetCurrent`, `Approve`, `Reject`, `Price` e `Cancel`, com a autorização no início de cada um.
-- [ ] 2.4 Conversão do agregado para `BudgetView`, com `status` lido de `Status(now)` e `current` de `supersededAt`.
-- [ ] 2.5 Logs de `info` e `warn` da TechSpec §6, com o `*slog.Logger` recebido no construtor. Sem `customer_id` nem descrição de item.
-- [ ] 2.6 Fakes à mão no `budgets_test.go`: `fakeBudgetRepository` e `fakeUnitOfWork`, com um modo que devolve `ErrConflict` nas primeiras N chamadas de `Update`.
+- [x] 2.1 `internal/port/incoming.go`: `BudgetQueries`, `BudgetDecisions`, `ServiceOrderEvents`, `Actor`, `ActorKind`, os papéis (`RoleAttendant`, `RoleMechanic`, `RoleAdmin`), `PricedServiceOrder`, `BudgetView` e `ErrForbidden`.
+- [x] 2.2 `internal/port/outgoing.go`: `BudgetRepository`, `ServiceOrderUnitOfWork` e `ServiceOrderTx`.
+- [x] 2.3 `internal/service/budgets.go`: `NewBudgets(...)` e os métodos `Get`, `GetCurrent`, `Approve`, `Reject`, `Price` e `Cancel`, com a autorização no início de cada um.
+- [x] 2.4 Conversão do agregado para `BudgetView`, com `status` lido de `Status(now)` e `current` de `supersededAt`.
+- [x] 2.5 Logs de `info` e `warn` da TechSpec §6, com o `*slog.Logger` recebido no construtor. Sem `customer_id` nem descrição de item.
+- [x] 2.6 Fakes à mão no `budgets_test.go`: `fakeBudgetRepository` e `fakeUnitOfWork`, com um modo que devolve `ErrConflict` nas primeiras N chamadas de `Update`.
 
 <critical>
 
@@ -48,11 +48,11 @@ Ao fim desta task, os casos de uso de consultar, aprovar, recusar, criar e cance
 
 ## Critérios de pronto
 
-- [ ] Cada combinação de tipo e papel tem um teste de permissão em consultar, aprovar e recusar (RF-03 a RF-05)
-- [ ] `Price` com revisão igual, menor, maior, com a atual aprovada e com a OS cancelada (RF-01, RF-02, RF-07)
-- [ ] `Cancel` repete depois de `ErrConflict` e desiste depois de 3 tentativas (RF-07)
-- [ ] `make check` passa
-- [ ] Revisão aprovada (`reviews/02.md`)
+- [x] Cada combinação de tipo e papel tem um teste de permissão em consultar, aprovar e recusar (RF-03 a RF-05)
+- [x] `Price` com revisão igual, menor, maior, com a atual aprovada e com a OS cancelada (RF-01, RF-02, RF-07)
+- [x] `Cancel` repete depois de `ErrConflict` e desiste depois de 3 tentativas (RF-07)
+- [x] `make check` passa
+- [x] Revisão aprovada (`reviews/02.md`)
 
 ## Testes
 
@@ -73,6 +73,18 @@ Ao fim desta task, os casos de uso de consultar, aprovar, recusar, criar e cance
 
 ## Notas da execução
 
-[Preenchido por `/executar-task`.]
+**Concluída em 2026-12-18.** `make check` passou: 439 testes no total e cobertura de 98,9%; `internal/service/budgets.go` com 100%. Revisão: [aprovada com ressalvas](../reviews/02.md), com as ressalvas corrigidas.
+
+**Decisões e desvios:**
+
+- **`NewBudgets` recebe também o `*slog.Logger`**, como pede a subtarefa 2.5. A TechSpec §3.1 lista o construtor sem ele.
+- **`budget.CheckServiceOrderID` e a constante `externalIDRule`** entraram no domínio, fora da lista de arquivos da task. O `Cancel` e o `GetCurrent` só recebem o ID da OS e precisam validá-lo com a mesma regra do `New`. No `GetCurrent`, a validação vem depois da autorização, para que o mecânico receba 403 mesmo com um ID malformado.
+- **`Price` valida os dados antes de abrir a unidade de trabalho**, para que um pedido inválido não segure o lock da OS. Consequência: dados inválidos respondem 400 mesmo se a OS estiver cancelada ou a revisão for ≤ a atual. Uma repetição legítima traz dados válidos.
+- **`request_id` nos logs do serviço:** adiado para a task 4.0 (subtarefa 4.8). O serviço já passa o `ctx` em todo log; falta o decorador de `slog.Handler` no `httpapi`.
+- **`BudgetView`** usa ponteiros para as datas opcionais e o motivo, e não traz o ID do cliente nem a versão.
+- **Autorização falha fechada:** funcionário com papel desconhecido, ou ator sem tipo, recebe `ErrForbidden`.
+- **Fakes:** `fakeBudgetRepository` imita o banco (confere e avança a versão, guarda cópias, recusa um segundo orçamento atual), e `fakeUnitOfWork` desfaz tudo quando a função falha.
+
+**Migrações:** nenhuma nesta task.
 
 </notes>

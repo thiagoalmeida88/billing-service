@@ -117,9 +117,9 @@ func (p NewParams) validate() *ValidationError {
 	case p.ID == uuid.Nil():
 		return invalid("id", "must not be empty")
 	case !externalID.MatchString(p.ServiceOrderID):
-		return invalid("serviceOrderId", "must have 1 to 64 characters among letters, digits, '.', '_' and '-'")
+		return invalid("serviceOrderId", externalIDRule)
 	case !externalID.MatchString(p.CustomerID):
-		return invalid("customerId", "must have 1 to 64 characters among letters, digits, '.', '_' and '-'")
+		return invalid("customerId", externalIDRule)
 	case p.Revision < 1:
 		return invalid("revision", "must be at least 1")
 	case len(p.Items) == 0 || len(p.Items) > maxItems:
@@ -128,6 +128,16 @@ func (p NewParams) validate() *ValidationError {
 		return invalid("now", "must not be empty")
 	case p.Validity <= 0:
 		return invalid("validity", "must be greater than zero")
+	}
+
+	return nil
+}
+
+// CheckServiceOrderID confere o formato do ID da OS, para quem recebe só o ID, como o
+// cancelamento. Devolve um *ValidationError.
+func CheckServiceOrderID(id string) error {
+	if !externalID.MatchString(id) {
+		return invalid("serviceOrderId", externalIDRule)
 	}
 
 	return nil
