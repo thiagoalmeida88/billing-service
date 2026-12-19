@@ -33,13 +33,13 @@ Ao fim desta task, o agregado `Budget` nasce válido, calcula o total em centavo
 
 ## Subtarefas
 
-- [ ] 1.1 `internal/domain/money/money.go`: tipo `Cents int64`, `Add` e `Mul(quantity)` com checagem de overflow (`ErrOverflow`). Use `math.MaxInt64` e confira antes de somar ou multiplicar.
-- [ ] 1.2 `internal/domain/budget/status.go`: `Status` (`PENDING_APPROVAL`, `APPROVED`, `REJECTED`, `EXPIRED`, `CANCELED`), `RejectionReason` (`PRICE_TOO_HIGH`, `NOT_NOW`, `ELSEWHERE`, `OTHER`) e `ItemType` (`SERVICE`, `PART`), cada um com função de validação (`ParseRejectionReason` e afins).
-- [ ] 1.3 `internal/domain/budget/errors.go`: os erros da TechSpec §3.2 como variáveis exportadas e o tipo `*ValidationError{Field, Reason}`, que responde `true` a `errors.Is(err, ErrInvalid)`.
-- [ ] 1.4 `internal/domain/budget/item.go`: o value object `Item`, com as regras de tipo, referência, descrição e quantidade da TechSpec §3.2, e o subtotal.
-- [ ] 1.5 `internal/domain/budget/budget.go`: `New(NewParams)`, `Rehydrate(...)` e os métodos de leitura. `Items()` devolve uma cópia (`slices.Clone`).
-- [ ] 1.6 Métodos de mudança de estado: `Status(now)`, `Approve(now)`, `Reject(reason, now)`, `Cancel(now)`, `Supersede(now)`, `CanBeReplaced()` e `OwnedBy(customerID)`, com a ordem de checagem da TechSpec §3.2 (substituído → expirado → estado).
-- [ ] 1.7 Testes em tabela de cada arquivo, com o requisito no nome do caso.
+- [x] 1.1 `internal/domain/money/money.go`: tipo `Cents int64`, `Add` e `Mul(quantity)` com checagem de overflow (`ErrOverflow`). Use `math.MaxInt64` e confira antes de somar ou multiplicar.
+- [x] 1.2 `internal/domain/budget/status.go`: `Status` (`PENDING_APPROVAL`, `APPROVED`, `REJECTED`, `EXPIRED`, `CANCELED`), `RejectionReason` (`PRICE_TOO_HIGH`, `NOT_NOW`, `ELSEWHERE`, `OTHER`) e `ItemType` (`SERVICE`, `PART`), cada um com função de validação (`ParseRejectionReason` e afins).
+- [x] 1.3 `internal/domain/budget/errors.go`: os erros da TechSpec §3.2 como variáveis exportadas e o tipo `*ValidationError{Field, Reason}`, que responde `true` a `errors.Is(err, ErrInvalid)`.
+- [x] 1.4 `internal/domain/budget/item.go`: o value object `Item`, com as regras de tipo, referência, descrição e quantidade da TechSpec §3.2, e o subtotal.
+- [x] 1.5 `internal/domain/budget/budget.go`: `New(NewParams)`, `Rehydrate(...)` e os métodos de leitura. `Items()` devolve uma cópia (`slices.Clone`).
+- [x] 1.6 Métodos de mudança de estado: `Status(now)`, `Approve(now)`, `Reject(reason, now)`, `Cancel(now)`, `Supersede(now)`, `CanBeReplaced()` e `OwnedBy(customerID)`, com a ordem de checagem da TechSpec §3.2 (substituído → expirado → estado).
+- [x] 1.7 Testes em tabela de cada arquivo, com o requisito no nome do caso.
 
 <critical>
 
@@ -52,12 +52,12 @@ Ao fim desta task, o agregado `Budget` nasce válido, calcula o total em centavo
 
 ## Critérios de pronto
 
-- [ ] O cenário de criação do RF-01 (total 25000, validade de 48 h) passa num teste
-- [ ] Cada transição inválida devolve o erro certo, comparado com `errors.Is` (RN-01, RF-04, RF-05)
-- [ ] O limite das 48 h é testado nos dois lados: um instante antes e no instante exato (RF-06)
-- [ ] Overflow na soma e na multiplicação devolve `ErrOverflow` (RNF-01)
-- [ ] `make check` passa
-- [ ] Revisão aprovada (`reviews/01.md`)
+- [x] O cenário de criação do RF-01 (total 25000, validade de 48 h) passa num teste
+- [x] Cada transição inválida devolve o erro certo, comparado com `errors.Is` (RN-01, RF-04, RF-05)
+- [x] O limite das 48 h é testado nos dois lados: um instante antes e no instante exato (RF-06)
+- [x] Overflow na soma e na multiplicação devolve `ErrOverflow` (RNF-01)
+- [x] `make check` passa
+- [x] Revisão aprovada (`reviews/01.md`)
 
 ## Testes
 
@@ -79,6 +79,18 @@ Ao fim desta task, o agregado `Budget` nasce válido, calcula o total em centavo
 
 ## Notas da execução
 
-[Preenchido por `/executar-task`.]
+**Concluída em 2026-12-18.** `make check` passou: 356 testes no total e cobertura de 98,5%; `money` e `budget` com 100%. Revisão: [aprovada com ressalvas](../reviews/01.md), com as ressalvas corrigidas.
+
+**Decisões e desvios:**
+
+- **Validação dos tipos por `Valid()`**, e não por funções `Parse*`: o adapter converte a string no tipo (`budget.RejectionReason(s)`), e o agregado confere. Assim, a validação fica num lugar só.
+- **`RehydrateItem`** foi exportado, porque os campos de `Item` não são exportados e o adapter postgres precisa reconstruir os itens.
+- **`Supersede(now)` devolve `error`** (`ErrAlreadyApproved`), além de existir `CanBeReplaced()`. O agregado protege a RN-02 sozinho, e o serviço ainda pode perguntar antes.
+- **Instante zerado = "não ocorreu"** (`ApprovedAt`, `RejectedAt`, `CanceledAt`, `SupersededAt`), em vez de ponteiro. Por isso, `Approve`, `Reject` e `Supersede` recusam `now` zerado, e o `Cancel` documenta a pré-condição. **Na task 3.0, o adapter precisa converter zero ↔ `NULL` e testar isso:** gravar `0001-01-01` em `superseded_at` quebraria o índice parcial da RN-03.
+- **`Version()` é a da leitura.** Nenhum fluxo da TechSpec §3.2 grava o mesmo agregado duas vezes. Na task 2.0, o `fakeBudgetRepository` deve conferir e avançar a versão como o banco e guardar uma cópia, não o ponteiro.
+- **`New` também recusa** descrição em branco ou fora de UTF-8, `now` zerado e validade ≤ 0, além das regras da TechSpec.
+- **Mensagens de validação em inglês**, como os `detail` da spec 001. Elas citam o campo e a regra, nunca o valor recebido.
+
+**Migrações:** nenhuma nesta task.
 
 </notes>

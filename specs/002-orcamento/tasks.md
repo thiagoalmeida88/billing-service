@@ -17,7 +17,7 @@ Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluída (com `make che
 
 | Status | Task | Complexidade | Depende de | Paralela? | Revisão |
 |---|---|---|---|---|---|
-| [ ] | [1.0 Domínio: dinheiro e orçamento](tasks/01-dominio-orcamento.md) | medium | — | — | — |
+| [x] | [1.0 Domínio: dinheiro e orçamento](tasks/01-dominio-orcamento.md) | medium | — | — | [Aprovada com ressalvas](reviews/01.md) |
 | [ ] | [2.0 Portas e casos de uso](tasks/02-portas-casos-de-uso.md) | medium | 1.0 | não | — |
 | [ ] | [3.0 Banco: sqlc, migração e repositório](tasks/03-banco-sqlc-repositorio.md) | high | 2.0 | não | — |
 | [ ] | [4.0 API de consulta, aprovação e recusa](tasks/04-api-consulta-decisao.md) | high | 3.0 | não | — |
@@ -31,19 +31,19 @@ Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluída (com `make che
 
 | Requisito | Task(s) | Teste(s) que comprovam |
 |---|---|---|
-| RF-01 | 1.0, 2.0, 5.0 | (preenchido ao concluir a task) |
-| RF-02 | 1.0, 2.0, 3.0, 5.0, 7.0 | |
-| RF-03 | 2.0, 4.0, 7.0 | |
-| RF-04 | 1.0, 2.0, 4.0, 7.0 | |
-| RF-05 | 1.0, 2.0, 4.0, 7.0 | |
-| RF-06 | 1.0, 4.0, 7.0 | |
-| RF-07 | 1.0, 2.0, 3.0, 5.0 | |
+| RF-01 | 1.0, 2.0, 5.0 | 1.0: `TestNew/RF-01 ...` · `TestNewInvalid/RF-01 ...` · `TestNewAcceptsLimits` · `TestItemTypeValid` |
+| RF-02 | 1.0, 2.0, 3.0, 5.0, 7.0 | 1.0: `TestSupersede/RF-02 ...` · `TestCanBeReplaced/RF-02 ...` · `TestApprove/RF-02 ...` · `TestReject/RF-02 ...` |
+| RF-03 | 1.0, 2.0, 4.0, 7.0 | 1.0: `TestOwnedBy/RF-03 ...` |
+| RF-04 | 1.0, 2.0, 4.0, 7.0 | 1.0: `TestApprove/RF-04 ...` · `TestTransitionsRejectAZeroInstant/RF-04 ...` |
+| RF-05 | 1.0, 2.0, 4.0, 7.0 | 1.0: `TestReject/RF-05 ...` · `TestRejectWithInvalidReasonNamesTheField` · `TestRejectionReasonValid` |
+| RF-06 | 1.0, 4.0, 7.0 | 1.0: `TestStatus/RF-06 ...` · `TestApprove/RF-06 ...` · `TestRehydrateKeepsTheStoredStatusUntilTheDeadline` |
+| RF-07 | 1.0, 2.0, 3.0, 5.0 | 1.0: `TestCancel/RF-07 ...` |
 | RF-08 | 5.0, 6.0 | |
-| RN-01 | 1.0 | |
-| RN-02 | 1.0, 2.0 | |
-| RN-03 | 1.0, 3.0 | |
-| RN-04 | 1.0 | |
-| RNF-01 | 1.0, 3.0 | |
+| RN-01 | 1.0 | 1.0: `TestStatusValid` · `TestErrorsAreDistinctForRN01` · `TestApprove` · `TestReject` |
+| RN-02 | 1.0, 2.0 | 1.0: `TestSupersede/RN-02 ...` · `TestCanBeReplaced/RN-02 ...` |
+| RN-03 | 1.0, 3.0 | 1.0: `TestSupersede/RN-03 ...` |
+| RN-04 | 1.0 | 1.0: `TestMul/RN-04 ...` · `TestNew/RN-04 ...` · `TestItemsReturnsACopy` |
+| RNF-01 | 1.0, 3.0 | 1.0: `TestAdd/RNF-01 ...` · `TestMul/RNF-01 ...` · `TestNewInvalid/RNF-01 ...` · `TestRehydrateItemKeepsCentsForRNF01` |
 | RNF-02 | 3.0, 4.0 | |
 | RNF-03 | 4.0, 5.0 | |
 | RNF-04 | 4.0, 5.0 | `make generate-check`, dentro do `make check` |
