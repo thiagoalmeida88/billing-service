@@ -45,6 +45,9 @@ type Config struct {
 	ReadinessTimeout time.Duration `env:"READINESS_TIMEOUT" envDefault:"500ms"`
 	ShutdownTimeout  time.Duration `env:"SHUTDOWN_TIMEOUT" envDefault:"20s"`
 	BudgetValidity   time.Duration `env:"BUDGET_VALIDITY" envDefault:"48h"`
+	// DevRoutesEnabled liga as rotas /v1/dev/*, que fazem o papel dos eventos do OS
+	// Service. Desligado por padrão: em produção, essas rotas não existem.
+	DevRoutesEnabled bool `env:"DEV_ROUTES_ENABLED" envDefault:"false"`
 }
 
 // problem liga um erro à variável que o causou.

@@ -16,6 +16,7 @@ type Server struct {
 	readiness port.ReadinessChecker
 	budgets   port.BudgetQueries
 	decisions port.BudgetDecisions
+	events    port.ServiceOrderEvents
 	log       *slog.Logger
 }
 
@@ -26,9 +27,10 @@ func NewServer(
 	readiness port.ReadinessChecker,
 	budgets port.BudgetQueries,
 	decisions port.BudgetDecisions,
+	events port.ServiceOrderEvents,
 	log *slog.Logger,
 ) *Server {
-	return &Server{readiness: readiness, budgets: budgets, decisions: decisions, log: log}
+	return &Server{readiness: readiness, budgets: budgets, decisions: decisions, events: events, log: log}
 }
 
 // GetHealth é a liveness probe: não consulta nenhuma dependência, para que uma falha
@@ -74,13 +76,14 @@ func (s *Server) logNotReady(ctx context.Context, err error) {
 }
 
 // NewHandler monta as rotas do contrato sobre ssi, com todos os erros em problem+json, e
-// as envolve nos middlewares. O primeiro da cadeia é o mais externo.
-func NewHandler(ssi StrictServerInterface, auth AuthConfig, log *slog.Logger) http.Handler {
+// as envolve nos middlewares. O primeiro da cadeia é o mais externo. devRoutes liga as
+// rotas /v1/dev/*.
+func NewHandler(ssi StrictServerInterface, auth AuthConfig, devRoutes bool, log *slog.Logger) http.Handler {
 	strict := NewStrictHandlerWithOptions(ssi, nil, strictOptions(log))
 
 	routes := ProblemFallback(HandlerWithOptions(strict, routeOptions()))
 
-	return RequestID(AccessLog(log)(Recover(log)(Authenticate(auth)(routes))))
+	return RequestID(AccessLog(log)(Recover(log)(Authenticate(auth)(DevRoutes(devRoutes)(routes)))))
 }
 
 // O código gerado tem três pontos de erro, divididos entre strictOptions e routeOptions.

@@ -41,6 +41,8 @@ services:
     environment:
       <<: *database-environment
       JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET (no mínimo 32 caracteres) no shell ou no .env}
+      # Rotas /v1/dev/*, que fazem o papel dos eventos do OS Service. Desligadas por padrão.
+      DEV_ROUTES_ENABLED: ${DEV_ROUTES_ENABLED:-false}
     ports:
       # Só nesta máquina. Com API_PORT=0, o Docker escolhe uma porta livre.
       - "127.0.0.1:${API_PORT:-8080}:8080"

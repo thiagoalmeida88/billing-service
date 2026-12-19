@@ -145,7 +145,7 @@ func TestAuthenticateRejects(t *testing.T) {
 			t.Parallel()
 
 			log, logs := jsonLogger()
-			h := httpapi.NewHandler(newServer(), testAuth(), log)
+			h := httpapi.NewHandler(newServer(), testAuth(), false, log)
 
 			rec := serveWith(t, h, http.MethodGet, "/v1/qualquer-rota", tc.authorization)
 
@@ -297,7 +297,7 @@ func TestNewHandlerAuthPaths(t *testing.T) {
 			t.Parallel()
 
 			log, _ := jsonLogger()
-			h := httpapi.NewHandler(newServer(), testAuth(), log)
+			h := httpapi.NewHandler(newServer(), testAuth(), false, log)
 			newRequest := func() *http.Request {
 				// CONNECT com caminho não passa pelo httptest.NewRequest, que espera host:porta.
 				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.target, http.NoBody)
@@ -338,7 +338,7 @@ func TestNewHandlerAuthPrivacy(t *testing.T) {
 			log, logs := jsonLogger()
 			authorization := bearer(t, tc.claims)
 
-			rec := serveWith(t, httpapi.NewHandler(newServer(), testAuth(), log), http.MethodGet, "/v1/nao-existe", authorization)
+			rec := serveWith(t, httpapi.NewHandler(newServer(), testAuth(), false, log), http.MethodGet, "/v1/nao-existe", authorization)
 
 			require.Equal(t, tc.want, rec.Code)
 			require.Len(t, entries(t, logs, "http_request"), 1)

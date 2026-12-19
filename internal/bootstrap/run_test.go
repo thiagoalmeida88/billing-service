@@ -2,6 +2,7 @@ package bootstrap_test
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -55,6 +56,9 @@ func startRun(t *testing.T, env map[string]string) (addr string, stop context.Ca
 	t.Setenv("LOG_LEVEL", "info")
 	t.Setenv("READINESS_TIMEOUT", "500ms")
 	t.Setenv("SHUTDOWN_TIMEOUT", "5s")
+	// Sem herdar do shell: o padrão das rotas de dev é desligado (RF-08).
+	t.Setenv("DEV_ROUTES_ENABLED", "")
+	require.NoError(t, os.Unsetenv("DEV_ROUTES_ENABLED"))
 	for name, value := range env {
 		t.Setenv(name, value)
 	}
@@ -305,4 +309,68 @@ func TestClock(t *testing.T) {
 	assert.Equal(t, time.Date(2026, 12, 19, 13, 30, 0, 123456000, time.UTC), got,
 		"RF-04 RF-06 UTC, cut to the microseconds that timestamptz keeps")
 	assert.Equal(t, time.UTC, bootstrap.Clock().Location(), "the real clock uses the same rule")
+}
+
+// captureStdout troca o os.Stdout, onde o Run escreve o log, por um pipe até o fim do teste.
+// Quem chama não pode usar t.Parallel.
+func captureStdout(t *testing.T) func() string {
+	t.Helper()
+
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	original := os.Stdout
+	os.Stdout = writer
+
+	var out strings.Builder
+	copied := make(chan struct{})
+	go func() {
+		defer close(copied)
+		_, _ = io.Copy(&out, reader)
+	}()
+
+	restored := false
+	restore := func() string {
+		if !restored {
+			restored = true
+			os.Stdout = original
+			assert.NoError(t, writer.Close())
+			<-copied
+			assert.NoError(t, reader.Close())
+		}
+
+		return out.String()
+	}
+	t.Cleanup(func() { restore() })
+
+	return restore
+}
+
+func TestRunWarnsWhenTheDevRoutesAreOn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		value    string
+		wantWarn bool
+	}{
+		"RF-08 warns at startup when the dev routes are on": {value: "true", wantWarn: true},
+		"RF-08 stays quiet with the default configuration":  {value: "", wantWarn: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logs := captureStdout(t)
+			env := map[string]string{}
+			if tc.value != "" {
+				env["DEV_ROUTES_ENABLED"] = tc.value
+			}
+
+			_, stop, result := startRun(t, env)
+			stop()
+			requireStopped(t, result)
+
+			out := logs()
+			assert.Contains(t, out, `"msg":"starting"`)
+			if tc.wantWarn {
+				assert.Contains(t, out, `"level":"WARN","msg":"dev_routes_enabled"`)
+			} else {
+				assert.NotContains(t, out, "dev_routes_enabled")
+			}
+		})
+	}
 }

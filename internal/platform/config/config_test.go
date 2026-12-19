@@ -27,7 +27,7 @@ func setEnv(t *testing.T, vars map[string]string) {
 
 	for _, key := range []string{
 		"DATABASE_URL", "JWT_SECRET", "JWT_ISSUERS", "HTTP_ADDR",
-		"LOG_LEVEL", "READINESS_TIMEOUT", "SHUTDOWN_TIMEOUT", "BUDGET_VALIDITY",
+		"LOG_LEVEL", "READINESS_TIMEOUT", "SHUTDOWN_TIMEOUT", "BUDGET_VALIDITY", "DEV_ROUTES_ENABLED",
 	} {
 		value, ok := vars[key]
 		t.Setenv(key, value) // registra a restauração do valor original
@@ -60,14 +60,15 @@ func TestLoad(t *testing.T) {
 		{
 			name: "RF-05 reads every variable and trims the issuer list",
 			vars: map[string]string{
-				"DATABASE_URL":      databaseURL,
-				"JWT_SECRET":        validSecret,
-				"JWT_ISSUERS":       "issuer-a, issuer-b,",
-				"HTTP_ADDR":         "127.0.0.1:9090",
-				"LOG_LEVEL":         "debug",
-				"READINESS_TIMEOUT": "1s",
-				"SHUTDOWN_TIMEOUT":  "25s",
-				"BUDGET_VALIDITY":   "168h",
+				"DATABASE_URL":       databaseURL,
+				"JWT_SECRET":         validSecret,
+				"JWT_ISSUERS":        "issuer-a, issuer-b,",
+				"HTTP_ADDR":          "127.0.0.1:9090",
+				"LOG_LEVEL":          "debug",
+				"READINESS_TIMEOUT":  "1s",
+				"SHUTDOWN_TIMEOUT":   "25s",
+				"BUDGET_VALIDITY":    "168h",
+				"DEV_ROUTES_ENABLED": "true",
 			},
 			want: config.Config{
 				DatabaseURL:      databaseURL,
@@ -78,6 +79,7 @@ func TestLoad(t *testing.T) {
 				ReadinessTimeout: time.Second,
 				ShutdownTimeout:  25 * time.Second,
 				BudgetValidity:   168 * time.Hour,
+				DevRoutesEnabled: true,
 			},
 		},
 		{
@@ -146,6 +148,7 @@ func TestLoadInvalid(t *testing.T) {
 		{name: "RNF-06 SHUTDOWN_TIMEOUT above 25s", override: map[string]string{"SHUTDOWN_TIMEOUT": "26s"}, mentions: []string{"SHUTDOWN_TIMEOUT", "25s"}},
 		{name: "RF-06 BUDGET_VALIDITY below 1m", override: map[string]string{"BUDGET_VALIDITY": "59s"}, mentions: []string{"BUDGET_VALIDITY", "1m0s", "168h"}},
 		{name: "RF-06 BUDGET_VALIDITY above 168h", override: map[string]string{"BUDGET_VALIDITY": "169h"}, mentions: []string{"BUDGET_VALIDITY", "168h"}},
+		{name: "RF-08 malformed DEV_ROUTES_ENABLED", override: map[string]string{"DEV_ROUTES_ENABLED": "yes please"}, mentions: []string{"DEV_ROUTES_ENABLED"}},
 		{name: "RF-06 malformed BUDGET_VALIDITY", override: map[string]string{"BUDGET_VALIDITY": "2 days"}, mentions: []string{"BUDGET_VALIDITY"}},
 	}
 
@@ -194,4 +197,13 @@ func TestLoadDatabaseURL(t *testing.T) {
 			require.ErrorContains(t, err, "DATABASE_URL")
 		})
 	}
+}
+
+func TestLoadKeepsTheDevRoutesOffByDefault(t *testing.T) {
+	setEnv(t, map[string]string{"DATABASE_URL": databaseURL, "JWT_SECRET": validSecret})
+
+	got, err := config.Load()
+
+	require.NoError(t, err)
+	assert.False(t, got.DevRoutesEnabled, "RF-08 the dev routes are off unless someone turns them on")
 }

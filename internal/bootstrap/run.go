@@ -104,6 +104,10 @@ func serve(ctx context.Context) error {
 	srv.ErrorLog = slog.NewLogLogger(log.Handler(), slog.LevelError)
 
 	log.InfoContext(ctx, "starting", slog.String("addr", cfg.HTTPAddr))
+	if cfg.DevRoutesEnabled {
+		// Em warn, para não passar despercebido se for ligado fora do desenvolvimento.
+		log.WarnContext(ctx, "dev_routes_enabled")
+	}
 
 	closeLimit := cfg.ShutdownTimeout
 	var stopBy time.Time
@@ -146,11 +150,11 @@ func newHandler(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Ha
 	budgets := service.NewBudgets(store, store, clock, uuid.NewV7, cfg.BudgetValidity,
 		slog.New(httpapi.WithRequestID(log.Handler())))
 
-	return httpapi.NewHandler(httpapi.NewServer(readiness, budgets, budgets, log), httpapi.AuthConfig{
+	return httpapi.NewHandler(httpapi.NewServer(readiness, budgets, budgets, budgets, log), httpapi.AuthConfig{
 		Secret:  cfg.JWTSecret,
 		Issuers: cfg.JWTIssuers,
 		Now:     time.Now,
-	}, log)
+	}, cfg.DevRoutesEnabled, log)
 }
 
 // clock é o relógio dos casos de uso.

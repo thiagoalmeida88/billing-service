@@ -30,7 +30,7 @@ func (c fakeReadinessChecker) Ready(context.Context) error { return c.err }
 
 // newServer devolve um Server com todas as dependências no ar.
 func newServer() *httpapi.Server {
-	return httpapi.NewServer(fakeReadinessChecker{}, nil, nil, slog.New(slog.DiscardHandler))
+	return httpapi.NewServer(fakeReadinessChecker{}, nil, nil, nil, slog.New(slog.DiscardHandler))
 }
 
 func TestNewHandler(t *testing.T) {
@@ -86,7 +86,7 @@ func TestNewHandler(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			h := httpapi.NewHandler(newServer(), testAuth(), slog.New(slog.DiscardHandler))
+			h := httpapi.NewHandler(newServer(), testAuth(), false, slog.New(slog.DiscardHandler))
 
 			rec := serveWith(t, h, tc.method, tc.target, tc.authorization)
 
@@ -125,7 +125,7 @@ func TestGetReadyNotReady(t *testing.T) {
 			t.Parallel()
 
 			log, logs := jsonLogger()
-			h := httpapi.NewHandler(httpapi.NewServer(fakeReadinessChecker{err: tc.err}, nil, nil, log), testAuth(), log)
+			h := httpapi.NewHandler(httpapi.NewServer(fakeReadinessChecker{err: tc.err}, nil, nil, nil, log), testAuth(), false, log)
 
 			rec := serve(t, h, http.MethodGet, "/v1/ready")
 
@@ -150,7 +150,7 @@ func TestGetReadyNotReady(t *testing.T) {
 		t.Parallel()
 
 		log, _ := jsonLogger()
-		h := httpapi.NewHandler(httpapi.NewServer(fakeReadinessChecker{err: postgresDown}, nil, nil, log), testAuth(), log)
+		h := httpapi.NewHandler(httpapi.NewServer(fakeReadinessChecker{err: postgresDown}, nil, nil, nil, log), testAuth(), false, log)
 
 		assert.Equal(t, http.StatusOK, serve(t, h, http.MethodGet, "/v1/health").Code)
 	})
@@ -172,7 +172,7 @@ func TestNewHandlerUnexpectedError(t *testing.T) {
 		t.Parallel()
 
 		log, logs := jsonLogger()
-		h := httpapi.NewHandler(failingServer{err: errors.New("internal detail")}, testAuth(), log)
+		h := httpapi.NewHandler(failingServer{err: errors.New("internal detail")}, testAuth(), false, log)
 
 		rec := serve(t, h, http.MethodGet, "/v1/health")
 

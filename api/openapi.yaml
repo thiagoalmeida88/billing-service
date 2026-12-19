@@ -20,6 +20,11 @@ tags:
     description: |
       Orçamento da OS. O cliente dono consulta, aprova e recusa; o atendente e o
       administrador só consultam. Para outro cliente, o orçamento não existe (404).
+  - name: dev
+    description: |
+      Só para desenvolvimento: fazem o papel dos eventos do OS Service. Ficam desligadas
+      por padrão (`DEV_ROUTES_ENABLED=false`) e, assim, respondem 404. Ligadas, só aceitam
+      atendente ou administrador.
 security:
   - bearerAuth: []
 paths:
@@ -197,6 +202,100 @@ paths:
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
+  /v1/dev/budgets:
+    post:
+      operationId: createDevBudget
+      tags: [dev]
+      summary: Cria o orçamento de uma revisão da OS
+      description: |
+        Faz o papel do evento `os.service-order.priced`, com o `customerId` a mais. Uma
+        revisão igual ou menor que a atual não cria nada e devolve a atual (200). Com a
+        atual aprovada, ou com a OS cancelada, a resposta é 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBudgetRequest"
+            example:
+              serviceOrderId: os-1001
+              customerId: customer-1
+              revision: 1
+              items:
+                - type: SERVICE
+                  referenceId: svc-oil
+                  description: Troca de óleo
+                  quantity: 1
+                  unitPriceCents: 15000
+                - type: PART
+                  referenceId: part-filter
+                  description: Filtro de óleo
+                  quantity: 2
+                  unitPriceCents: 5000
+      responses:
+        "201":
+          description: O orçamento criado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Budget"
+              examples:
+                pending:
+                  $ref: "#/components/examples/PendingBudget"
+        "200":
+          description: A revisão não é mais nova que a atual. Nada foi criado; a resposta é a atual.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Budget"
+              examples:
+                pending:
+                  $ref: "#/components/examples/PendingBudget"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /v1/dev/service-orders/{serviceOrderId}/cancel:
+    post:
+      operationId: cancelDevServiceOrder
+      tags: [dev]
+      summary: Cancela a OS
+      description: |
+        Faz o papel do evento `os.service-order.canceled`. Cancela o orçamento atual, exceto
+        se ele estiver recusado. Vale mesmo sem orçamento: depois disso, a OS não aceita
+        orçamento novo. Repetir não muda nada. Se outra gravação mudar o orçamento a cada
+        tentativa, o serviço desiste depois de três e responde 409 `/problems/budget-conflict`.
+      parameters:
+        - name: serviceOrderId
+          in: path
+          required: true
+          description: ID da OS no OS Service.
+          schema:
+            $ref: "#/components/schemas/ExternalId"
+          example: os-1001
+      responses:
+        "204":
+          description: A OS está cancelada.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
 components:
   parameters:
     BudgetId:
@@ -305,6 +404,24 @@ components:
         canceledAt:
           type: string
           format: date-time
+    CreateBudgetRequest:
+      type: object
+      description: O `data` do evento `os.service-order.priced`, com o `customerId` a mais.
+      required: [serviceOrderId, customerId, revision, items]
+      properties:
+        serviceOrderId:
+          $ref: "#/components/schemas/ExternalId"
+        customerId:
+          $ref: "#/components/schemas/ExternalId"
+        revision:
+          type: integer
+          minimum: 1
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/BudgetItem"
     RejectRequest:
       type: object
       required: [reason]

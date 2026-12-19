@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -149,7 +150,7 @@ type budgetAPI struct {
 	logs  *safeBuffer
 }
 
-func newBudgetAPI(t *testing.T) *budgetAPI {
+func newBudgetAPI(t *testing.T, devRoutes bool) *budgetAPI {
 	t.Helper()
 
 	container, err := tcpostgres.Run(t.Context(), "postgres:17-alpine", tcpostgres.BasicWaitStrategies())
@@ -173,6 +174,7 @@ func newBudgetAPI(t *testing.T) *budgetAPI {
 		JWTIssuers:       []string{testIssuer},
 		ReadinessTimeout: 5 * time.Second,
 		BudgetValidity:   48 * time.Hour,
+		DevRoutesEnabled: devRoutes,
 	}
 	srv := httptest.NewServer(bootstrap.NewHandler(cfg, pool, slog.New(slog.NewJSONHandler(logs, nil))))
 	t.Cleanup(srv.Close)
@@ -227,8 +229,12 @@ func (api *budgetAPI) call(t *testing.T, method, path, token, body string) reply
 	require.NoError(t, err)
 	defer func() { assert.NoError(t, resp.Body.Close()) }()
 
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
 	var decoded map[string]any
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&decoded))
+	if len(raw) > 0 {
+		require.NoError(t, json.Unmarshal(raw, &decoded))
+	}
 
 	return reply{status: resp.StatusCode, body: decoded, header: resp.Header}
 }
@@ -257,8 +263,17 @@ func signToken(t *testing.T, claims jwt.MapClaims) string {
 }
 
 func TestBudgetAPI(t *testing.T) {
-	api := newBudgetAPI(t)
+	api := newBudgetAPI(t, false)
 	now := time.Now().UTC()
+
+	t.Run("RF-08 with the default configuration, the dev routes are 404 even for an attendant", func(t *testing.T) {
+		create := api.call(t, http.MethodPost, "/v1/dev/budgets", employeeToken(t, port.RoleAttendant), devBudget(t, "os-off", 1))
+		cancel := api.call(t, http.MethodPost, "/v1/dev/service-orders/os-off/cancel", employeeToken(t, port.RoleAttendant), "")
+
+		assert.Equal(t, http.StatusNotFound, create.status)
+		assert.Equal(t, http.StatusNotFound, cancel.status)
+		assert.Equal(t, "application/problem+json", create.header.Get("Content-Type"), "RNF-03")
+	})
 
 	t.Run("RF-03 who can read a budget", func(t *testing.T) {
 		b := api.insert(t, "os-read", now)
@@ -420,5 +435,161 @@ func TestBudgetAPI(t *testing.T) {
 		}
 		require.NotNil(t, approvedLine, "the use case logs the approval")
 		assert.NotEmpty(t, approvedLine["request_id"], "the use case log carries the request ID")
+	})
+}
+
+// devBudget é o corpo de POST /v1/dev/budgets: 15000 + 2 × 5000 = 25000 de total.
+func devBudget(t *testing.T, serviceOrderID string, revision int) string {
+	t.Helper()
+
+	body, err := json.Marshal(map[string]any{
+		"serviceOrderId": serviceOrderID,
+		"customerId":     owner,
+		"revision":       revision,
+		"items": []map[string]any{
+			{"type": "SERVICE", "referenceId": "svc-oil", "description": itemDescription, "quantity": 1, "unitPriceCents": 15000},
+			{"type": "PART", "referenceId": "part-filter", "description": "Filtro de óleo", "quantity": 2, "unitPriceCents": 5000},
+		},
+	})
+	require.NoError(t, err)
+
+	return string(body)
+}
+
+func TestDevRoutesAPI(t *testing.T) {
+	api := newBudgetAPI(t, true)
+	attendant := employeeToken(t, port.RoleAttendant)
+
+	t.Run("RF-01 RF-02 creates, ignores a repeated revision and replaces with the next one", func(t *testing.T) {
+		first := api.call(t, http.MethodPost, "/v1/dev/budgets", attendant, devBudget(t, "os-rev", 1))
+		repeated := api.call(t, http.MethodPost, "/v1/dev/budgets", attendant, devBudget(t, "os-rev", 1))
+		second := api.call(t, http.MethodPost, "/v1/dev/budgets", employeeToken(t, port.RoleAdmin), devBudget(t, "os-rev", 2))
+		older := api.call(t, http.MethodPost, "/v1/dev/budgets", attendant, devBudget(t, "os-rev", 1))
+		old := api.call(t, http.MethodGet, "/v1/budgets/"+first.body["id"].(string), attendant, "")
+
+		assert.Equal(t, http.StatusCreated, first.status)
+		assert.InDelta(t, 25000, first.body["totalCents"], 0, "RF-01 the total is the sum of the items")
+		assert.Equal(t, "PENDING_APPROVAL", first.body["status"])
+		assert.NotContains(t, first.body, "customerId")
+		assert.Equal(t, http.StatusOK, repeated.status, "RF-02 a repeated revision creates nothing")
+		assert.Equal(t, first.body["id"], repeated.body["id"])
+		assert.Equal(t, http.StatusCreated, second.status)
+		assert.NotEqual(t, first.body["id"], second.body["id"], "RF-02 each revision has its own ID")
+		assert.Equal(t, http.StatusOK, older.status, "RF-02 an older revision returns the current one")
+		assert.Equal(t, second.body["id"], older.body["id"])
+		assert.Equal(t, false, old.body["current"], "RF-02 the previous revision stays in the history")
+	})
+
+	t.Run("RF-01 invalid data is 400 with the field", func(t *testing.T) {
+		body := strings.Replace(devBudget(t, "os-invalid", 1), `"quantity":1`, `"quantity":0`, 1)
+
+		got := api.call(t, http.MethodPost, "/v1/dev/budgets", attendant, body)
+
+		assert.Equal(t, http.StatusBadRequest, got.status)
+		assert.Equal(t, "items[0].quantity: must be between 1 and 9999", got.body["detail"])
+	})
+
+	t.Run("RF-02 RN-02 a newer revision over an approved budget is 409", func(t *testing.T) {
+		created := api.call(t, http.MethodPost, "/v1/dev/budgets", attendant, devBudget(t, "os-approved", 1))
+		approve := api.call(t, http.MethodPost, "/v1/budgets/"+created.body["id"].(string)+"/approve", customerToken(t, owner), "")
+
+		got := api.call(t, http.MethodPost, "/v1/dev/budgets", attendant, devBudget(t, "os-approved", 2))
+
+		require.Equal(t, http.StatusOK, approve.status)
+		assert.Equal(t, http.StatusConflict, got.status)
+		assert.Equal(t, "/problems/budget-already-approved", got.body["type"])
+	})
+
+	t.Run("RF-07 cancels with a budget, and repeating changes nothing", func(t *testing.T) {
+		api.call(t, http.MethodPost, "/v1/dev/budgets", attendant, devBudget(t, "os-cancel", 1))
+
+		first := api.call(t, http.MethodPost, "/v1/dev/service-orders/os-cancel/cancel", attendant, "")
+		again := api.call(t, http.MethodPost, "/v1/dev/service-orders/os-cancel/cancel", attendant, "")
+		current := api.call(t, http.MethodGet, "/v1/budgets?serviceOrderId=os-cancel", attendant, "")
+
+		assert.Equal(t, http.StatusNoContent, first.status)
+		assert.Equal(t, http.StatusNoContent, again.status)
+		assert.Equal(t, "CANCELED", current.body["status"])
+	})
+
+	t.Run("RF-07 cancels without a budget, and then the service order takes no budget", func(t *testing.T) {
+		cancel := api.call(t, http.MethodPost, "/v1/dev/service-orders/os-early/cancel", attendant, "")
+		create := api.call(t, http.MethodPost, "/v1/dev/budgets", attendant, devBudget(t, "os-early", 1))
+
+		assert.Equal(t, http.StatusNoContent, cancel.status)
+		assert.Equal(t, http.StatusConflict, create.status)
+		assert.Equal(t, "/problems/service-order-canceled", create.body["type"])
+	})
+
+	t.Run("RF-08 a mechanic and a customer are forbidden", func(t *testing.T) {
+		mechanic := api.call(t, http.MethodPost, "/v1/dev/budgets", employeeToken(t, port.RoleMechanic), devBudget(t, "os-forbidden", 1))
+		customer := api.call(t, http.MethodPost, "/v1/dev/service-orders/os-forbidden/cancel", customerToken(t, owner), "")
+		after := api.call(t, http.MethodGet, "/v1/budgets?serviceOrderId=os-forbidden", attendant, "")
+
+		assert.Equal(t, http.StatusForbidden, mechanic.status)
+		assert.Equal(t, http.StatusForbidden, customer.status)
+		assert.Equal(t, http.StatusNotFound, after.status, "RF-08 nothing was created")
+	})
+
+	t.Run("RF-07 creating and canceling at the same time ends canceled or not created", func(t *testing.T) {
+		for i := range 5 {
+			serviceOrderID := "os-race-" + strconv.Itoa(i)
+			create, err := http.NewRequestWithContext(t.Context(), http.MethodPost, api.url+"/v1/dev/budgets",
+				strings.NewReader(devBudget(t, serviceOrderID, 1)))
+			require.NoError(t, err)
+			cancel, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
+				api.url+"/v1/dev/service-orders/"+serviceOrderID+"/cancel", http.NoBody)
+			require.NoError(t, err)
+			requests := []*http.Request{create, cancel}
+			for _, req := range requests {
+				req.Header.Set("Authorization", "Bearer "+attendant)
+				req.Header.Set("Content-Type", "application/json")
+			}
+
+			start := make(chan struct{})
+			statuses := make([]int, len(requests))
+			errs := make([]error, len(requests))
+			var wg sync.WaitGroup
+			for j, req := range requests {
+				wg.Go(func() {
+					<-start
+					resp, err := http.DefaultClient.Do(req)
+					if err != nil {
+						errs[j] = err
+						return
+					}
+					statuses[j] = resp.StatusCode
+					errs[j] = resp.Body.Close()
+				})
+			}
+			close(start)
+			wg.Wait()
+
+			for _, err := range errs {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, http.StatusNoContent, statuses[1])
+			current := api.call(t, http.MethodGet, "/v1/budgets?serviceOrderId="+serviceOrderID, attendant, "")
+			switch statuses[0] {
+			case http.StatusCreated:
+				assert.Equal(t, "CANCELED", current.body["status"], "RF-07 created first, then canceled")
+			case http.StatusConflict:
+				assert.Equal(t, http.StatusNotFound, current.status, "RF-07 canceled first, never created")
+			default:
+				assert.Failf(t, "unexpected status", "create returned %d", statuses[0])
+			}
+		}
+	})
+
+	t.Run("RNF-05 the log has no customer ID nor item description", func(t *testing.T) {
+		api.call(t, http.MethodPost, "/v1/dev/budgets", attendant, devBudget(t, "os-privacy", 1))
+		api.call(t, http.MethodPost, "/v1/dev/service-orders/os-privacy/cancel", attendant, "")
+
+		logs := api.logs.String()
+		assert.Contains(t, logs, "budget_created")
+		assert.Contains(t, logs, "budget_canceled")
+		assert.NotContains(t, logs, owner)
+		assert.NotContains(t, logs, itemDescription)
+		assert.NotContains(t, logs, "Filtro de óleo")
 	})
 }

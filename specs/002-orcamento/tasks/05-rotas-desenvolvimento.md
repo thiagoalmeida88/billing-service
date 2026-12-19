@@ -1,5 +1,7 @@
 # Task 5.0: Rotas de desenvolvimento
 
+**Status:** concluída · [revisão](../reviews/05.md) (aprovada com ressalvas)
+
 **Spec:** `002-orcamento` · **Complexidade:** medium · **Depende de:** 4.0 · **Requisitos:** RF-01, RF-02, RF-07, RF-08, RNF-03, RNF-04, RNF-05
 
 <task>As rotas `/v1/dev/*` criam o orçamento e cancelam a OS, desligadas por padrão.</task>
@@ -29,12 +31,12 @@ Ao fim desta task, quem desenvolve consegue criar orçamentos e cancelar OS pela
 
 ## Subtarefas
 
-- [ ] 5.1 `api/openapi.yaml`: tag `dev`, as duas rotas, o schema `CreateBudgetRequest` (o `data` do `priced` mais o `customerId`) e exemplos. Rodar `make generate`.
-- [ ] 5.2 `internal/adapter/primary/httpapi/dev.go`: os dois handlers. Conferem se é funcionário `ATTENDANT` ou `ADMIN` e chamam `port.ServiceOrderEvents`.
-- [ ] 5.3 `internal/adapter/primary/httpapi/devroutes.go`: o middleware `DevRoutes(enabled)`, que responde 404 problem+json em `/v1/dev/*` quando desligado. Fica depois do `Authenticate` na cadeia do `NewHandler`.
-- [ ] 5.4 `config.go`: `DEV_ROUTES_ENABLED`, com padrão `false`.
-- [ ] 5.5 `bootstrap/run.go`: passar a porta e a configuração; registrar `warn dev_routes_enabled` ao subir com `true`.
-- [ ] 5.6 `compose.yaml`: `DEV_ROUTES_ENABLED: ${DEV_ROUTES_ENABLED:-false}` no serviço `api`.
+- [x] 5.1 `api/openapi.yaml`: tag `dev`, as duas rotas, o schema `CreateBudgetRequest` (o `data` do `priced` mais o `customerId`) e exemplos. Rodar `make generate`.
+- [x] 5.2 `internal/adapter/primary/httpapi/dev.go`: os dois handlers. Conferem se é funcionário `ATTENDANT` ou `ADMIN` e chamam `port.ServiceOrderEvents`.
+- [x] 5.3 `internal/adapter/primary/httpapi/devroutes.go`: o middleware `DevRoutes(enabled)`, que responde 404 problem+json em `/v1/dev/*` quando desligado. Fica depois do `Authenticate` na cadeia do `NewHandler`.
+- [x] 5.4 `config.go`: `DEV_ROUTES_ENABLED`, com padrão `false`.
+- [x] 5.5 `bootstrap/run.go`: passar a porta e a configuração; registrar `warn dev_routes_enabled` ao subir com `true`.
+- [x] 5.6 `compose.yaml`: `DEV_ROUTES_ENABLED: ${DEV_ROUTES_ENABLED:-false}` no serviço `api`.
 
 <critical>
 
@@ -48,11 +50,11 @@ Ao fim desta task, quem desenvolve consegue criar orçamentos e cancelar OS pela
 
 ## Critérios de pronto
 
-- [ ] Com a configuração padrão, as duas rotas respondem 404 a um token de atendente (RF-08)
-- [ ] Ligadas, criar, repetir a revisão, criar a revisão seguinte e cancelar respondem como a TechSpec §3.4 (RF-01, RF-02, RF-07)
-- [ ] Cancelar antes de criar impede a criação (RF-07)
-- [ ] `make check` passa
-- [ ] Revisão aprovada (`reviews/05.md`)
+- [x] Com a configuração padrão, as duas rotas respondem 404 a um token de atendente (RF-08)
+- [x] Ligadas, criar, repetir a revisão, criar a revisão seguinte e cancelar respondem como a TechSpec §3.4 (RF-01, RF-02, RF-07)
+- [x] Cancelar antes de criar impede a criação (RF-07)
+- [x] `make check` passa
+- [x] Revisão aprovada com ressalvas ([reviews/05.md](../reviews/05.md))
 
 ## Testes
 
@@ -75,6 +77,22 @@ Ao fim desta task, quem desenvolve consegue criar orçamentos e cancelar OS pela
 
 ## Notas da execução
 
-[Preenchido por `/executar-task`.]
+**Migrações:** nenhuma nesta task. A `000002`, da task 3.0, continua pendente de revisão humana antes do merge.
+
+### Decisões e desvios
+
+- **Status a mais que a tabela da TechSpec §3.4.**
+  - **Nas duas rotas:** 401 (sem token), 404 (rotas desligadas) e 500 (erro inesperado). Os três decorrem da §3.5.
+  - **No cancelamento:**
+    - 400 para ID de OS malformado, porque o `service.Cancel` valida o ID com `CheckServiceOrderID` e a `api.md` pede 400;
+    - 409 `/problems/budget-conflict`, quando o `service.Cancel` desiste depois de três conflitos seguidos (`maxCancelAttempts`).
+- **Ordem dos middlewares.** O `DevRoutes` fica depois do `Authenticate`: sem token, a resposta é 401 como em qualquer rota. A comparação usa o `EscapedPath` e cobre `/v1/dev` e `/v1/dev/...`, sem pegar `/v1/devices`.
+- **Papéis.** Atendente e administrador, conferidos por um `switch` no `requireDevRole`. É acesso à ferramenta, e não regra do orçamento. Sem identidade, a resposta é 500, como na task 4.0.
+- **`NewHandler`** passou a receber `devRoutes bool`, e o `NewServer`, a porta `ServiceOrderEvents`.
+- **Corrida criar × cancelar.** O teste de integração roda as duas requisições juntas em 5 OS, com largada por canal. Aceita só dois desfechos:
+  - 201 e o orçamento termina `CANCELED`;
+  - 409 e o orçamento não existe.
+- **Aviso `dev_routes_enabled`.** É testado com o `captureStdout`, que troca o `os.Stdout` por um pipe. Os testes do `bootstrap` já não usam `t.Parallel`, porque mexem no ambiente. O `startRun` passou a limpar o `DEV_ROUTES_ENABLED` herdado do shell, para o caso "configuração padrão" não virar falso verde.
+- **`make check`** depois das correções da revisão: passou (exit 0), com 573 testes, cobertura de 97,7%, 0 issues de lint e nenhuma vulnerabilidade.
 
 </notes>

@@ -146,6 +146,21 @@ type BudgetItemType string
 // foi cancelada.
 type BudgetStatus string
 
+// CreateBudgetRequest O `data` do evento `os.service-order.priced`, com o `customerId` a mais.
+type CreateBudgetRequest struct {
+	// CustomerId ID de outro serviço.
+	//
+	// Example: os-1001
+	CustomerId ExternalId   `json:"customerId"`
+	Items      []BudgetItem `json:"items"`
+	Revision   int          `json:"revision"`
+
+	// ServiceOrderId ID de outro serviço.
+	//
+	// Example: os-1001
+	ServiceOrderId ExternalId `json:"serviceOrderId"`
+}
+
 // ExternalId ID de outro serviço.
 //
 // Example: os-1001
@@ -228,6 +243,9 @@ type GetCurrentBudgetParams struct {
 // RejectBudgetJSONRequestBody defines body for RejectBudget for application/json ContentType.
 type RejectBudgetJSONRequestBody = RejectRequest
 
+// CreateDevBudgetJSONRequestBody defines body for CreateDevBudget for application/json ContentType.
+type CreateDevBudgetJSONRequestBody = CreateBudgetRequest
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// GetCurrentBudget Consulta o orçamento atual de uma OS
@@ -242,6 +260,12 @@ type ServerInterface interface {
 	// RejectBudget Recusa o orçamento
 	// (POST /v1/budgets/{budgetId}/reject)
 	RejectBudget(w http.ResponseWriter, r *http.Request, budgetId BudgetId)
+	// CreateDevBudget Cria o orçamento de uma revisão da OS
+	// (POST /v1/dev/budgets)
+	CreateDevBudget(w http.ResponseWriter, r *http.Request)
+	// CancelDevServiceOrder Cancela a OS
+	// (POST /v1/dev/service-orders/{serviceOrderId}/cancel)
+	CancelDevServiceOrder(w http.ResponseWriter, r *http.Request, serviceOrderId ExternalId)
 	// GetHealth Liveness probe
 	// (GET /v1/health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
@@ -361,6 +385,46 @@ func (siw *ServerInterfaceWrapper) RejectBudget(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RejectBudget(w, r, budgetId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateDevBudget operation middleware
+func (siw *ServerInterfaceWrapper) CreateDevBudget(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateDevBudget(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CancelDevServiceOrder operation middleware
+func (siw *ServerInterfaceWrapper) CancelDevServiceOrder(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "serviceOrderId" -------------
+	var serviceOrderId ExternalId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "serviceOrderId", r.PathValue("serviceOrderId"), &serviceOrderId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "serviceOrderId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelDevServiceOrder(w, r, serviceOrderId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -524,6 +588,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/budgets", wrapper.GetCurrentBudget)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/budgets/{budgetId}/approve", wrapper.ApproveBudget)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/budgets/{budgetId}/reject", wrapper.RejectBudget)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/dev/budgets", wrapper.CreateDevBudget)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/dev/service-orders/{serviceOrderId}/cancel", wrapper.CancelDevServiceOrder)
 
 	return m
 }
@@ -1026,6 +1092,268 @@ func (response RejectBudget500ApplicationProblemPlusJSONResponse) VisitRejectBud
 	return err
 }
 
+type CreateDevBudgetRequestObject struct {
+	Body *CreateDevBudgetJSONRequestBody
+}
+
+type CreateDevBudgetResponseObject interface {
+	VisitCreateDevBudgetResponse(w http.ResponseWriter) error
+}
+
+type CreateDevBudget200JSONResponse Budget
+
+func (response CreateDevBudget200JSONResponse) VisitCreateDevBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateDevBudget201JSONResponse Budget
+
+func (response CreateDevBudget201JSONResponse) VisitCreateDevBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateDevBudget400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateDevBudget400ApplicationProblemPlusJSONResponse) VisitCreateDevBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateDevBudget401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateDevBudget401ApplicationProblemPlusJSONResponse) VisitCreateDevBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateDevBudget403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CreateDevBudget403ApplicationProblemPlusJSONResponse) VisitCreateDevBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateDevBudget404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response CreateDevBudget404ApplicationProblemPlusJSONResponse) VisitCreateDevBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateDevBudget409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response CreateDevBudget409ApplicationProblemPlusJSONResponse) VisitCreateDevBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateDevBudget500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response CreateDevBudget500ApplicationProblemPlusJSONResponse) VisitCreateDevBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelDevServiceOrderRequestObject struct {
+	ServiceOrderId ExternalId `json:"serviceOrderId"`
+}
+
+type CancelDevServiceOrderResponseObject interface {
+	VisitCancelDevServiceOrderResponse(w http.ResponseWriter) error
+}
+
+type CancelDevServiceOrder204Response struct {
+}
+
+func (response CancelDevServiceOrder204Response) VisitCancelDevServiceOrderResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CancelDevServiceOrder400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CancelDevServiceOrder400ApplicationProblemPlusJSONResponse) VisitCancelDevServiceOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelDevServiceOrder401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CancelDevServiceOrder401ApplicationProblemPlusJSONResponse) VisitCancelDevServiceOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelDevServiceOrder403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CancelDevServiceOrder403ApplicationProblemPlusJSONResponse) VisitCancelDevServiceOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelDevServiceOrder404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response CancelDevServiceOrder404ApplicationProblemPlusJSONResponse) VisitCancelDevServiceOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelDevServiceOrder409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response CancelDevServiceOrder409ApplicationProblemPlusJSONResponse) VisitCancelDevServiceOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelDevServiceOrder500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response CancelDevServiceOrder500ApplicationProblemPlusJSONResponse) VisitCancelDevServiceOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetHealthRequestObject struct {
 }
 
@@ -1130,6 +1458,12 @@ type StrictServerInterface interface {
 	// RejectBudget Recusa o orçamento
 	// (POST /v1/budgets/{budgetId}/reject)
 	RejectBudget(ctx context.Context, request RejectBudgetRequestObject) (RejectBudgetResponseObject, error)
+	// CreateDevBudget Cria o orçamento de uma revisão da OS
+	// (POST /v1/dev/budgets)
+	CreateDevBudget(ctx context.Context, request CreateDevBudgetRequestObject) (CreateDevBudgetResponseObject, error)
+	// CancelDevServiceOrder Cancela a OS
+	// (POST /v1/dev/service-orders/{serviceOrderId}/cancel)
+	CancelDevServiceOrder(ctx context.Context, request CancelDevServiceOrderRequestObject) (CancelDevServiceOrderResponseObject, error)
 	// GetHealth Liveness probe
 	// (GET /v1/health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
@@ -1284,6 +1618,63 @@ func (sh *strictHandler) RejectBudget(w http.ResponseWriter, r *http.Request, bu
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RejectBudgetResponseObject); ok {
 		if err := validResponse.VisitRejectBudgetResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateDevBudget operation middleware
+func (sh *strictHandler) CreateDevBudget(w http.ResponseWriter, r *http.Request) {
+	var request CreateDevBudgetRequestObject
+
+	var body CreateDevBudgetJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateDevBudget(ctx, request.(CreateDevBudgetRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateDevBudget")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateDevBudgetResponseObject); ok {
+		if err := validResponse.VisitCreateDevBudgetResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CancelDevServiceOrder operation middleware
+func (sh *strictHandler) CancelDevServiceOrder(w http.ResponseWriter, r *http.Request, serviceOrderId ExternalId) {
+	var request CancelDevServiceOrderRequestObject
+
+	request.ServiceOrderId = serviceOrderId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CancelDevServiceOrder(ctx, request.(CancelDevServiceOrderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelDevServiceOrder")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CancelDevServiceOrderResponseObject); ok {
+		if err := validResponse.VisitCancelDevServiceOrderResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

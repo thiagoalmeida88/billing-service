@@ -29,11 +29,14 @@ type fakeBudgets struct {
 	view port.BudgetView
 	err  error
 
+	created bool // o que o Price devolve
+
 	calls  []string
 	actor  port.Actor
 	id     uuid.UUID
 	soID   string
 	reason budget.RejectionReason
+	priced port.PricedServiceOrder
 }
 
 func (f *fakeBudgets) Get(_ context.Context, actor port.Actor, id uuid.UUID) (port.BudgetView, error) {
@@ -60,7 +63,7 @@ func budgetHandler(t *testing.T, fake *fakeBudgets) (http.Handler, func() string
 	t.Helper()
 
 	log, logs := jsonLogger()
-	h := httpapi.NewHandler(httpapi.NewServer(fakeReadinessChecker{}, fake, fake, log), testAuth(), log)
+	h := httpapi.NewHandler(httpapi.NewServer(fakeReadinessChecker{}, fake, fake, fake, log), testAuth(), false, log)
 
 	return h, logs.String
 }
@@ -273,7 +276,7 @@ func TestBudgetRoutesWithoutIdentity(t *testing.T) {
 
 	// Fora do Authenticate não há identidade: o Server falha fechado, sem chamar a porta.
 	fake := &fakeBudgets{view: pendingView()}
-	srv := httpapi.NewServer(fakeReadinessChecker{}, fake, fake, slog.New(slog.DiscardHandler))
+	srv := httpapi.NewServer(fakeReadinessChecker{}, fake, fake, fake, slog.New(slog.DiscardHandler))
 	body := &httpapi.RejectBudgetJSONRequestBody{Reason: httpapi.NOTNOW}
 
 	_, getErr := srv.GetBudget(t.Context(), httpapi.GetBudgetRequestObject{BudgetId: budgetID})
