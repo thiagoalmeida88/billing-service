@@ -1,6 +1,6 @@
 # TechSpec: Orçamento
 
-**Spec:** `002-orcamento` · **PRD:** [prd.md](prd.md) · **Status:** rascunho · **Data:** 2026-12-18
+**Spec:** `002-orcamento` · **PRD:** [prd.md](prd.md) · **Status:** aprovada · **Data:** 2026-12-18
 
 <task>Construir o agregado `Budget` com os casos de uso de criar, consultar, aprovar, recusar e cancelar, gravado no Postgres pelo sqlc e exposto em REST, com rotas de desenvolvimento, seed e BDD.</task>
 

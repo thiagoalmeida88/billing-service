@@ -1,0 +1,62 @@
+# Tasks: Orçamento
+
+**Spec:** `002-orcamento` · [PRD](prd.md) · [TechSpec](techspec.md)
+
+<task>Sete tasks que entregam o ciclo de vida do orçamento por REST, cada uma com `make check` passando ao final.</task>
+
+Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluída (com `make check` passando e revisão aprovada)
+
+<critical>
+
+- Uma task por vez, na ordem das dependências.
+- Uma task só fica `[x]` com `make check` passando e a revisão aprovada.
+
+</critical>
+
+## Tasks
+
+| Status | Task | Complexidade | Depende de | Paralela? | Revisão |
+|---|---|---|---|---|---|
+| [ ] | [1.0 Domínio: dinheiro e orçamento](tasks/01-dominio-orcamento.md) | medium | — | — | — |
+| [ ] | [2.0 Portas e casos de uso](tasks/02-portas-casos-de-uso.md) | medium | 1.0 | não | — |
+| [ ] | [3.0 Banco: sqlc, migração e repositório](tasks/03-banco-sqlc-repositorio.md) | high | 2.0 | não | — |
+| [ ] | [4.0 API de consulta, aprovação e recusa](tasks/04-api-consulta-decisao.md) | high | 3.0 | não | — |
+| [ ] | [5.0 Rotas de desenvolvimento](tasks/05-rotas-desenvolvimento.md) | medium | 4.0 | sim, com 6.0 | — |
+| [ ] | [6.0 Seed de exemplo](tasks/06-seed.md) | low | 4.0 | sim, com 5.0 | — |
+| [ ] | [7.0 BDD e documentação](tasks/07-bdd-documentacao.md) | medium | 5.0 | sim, com 6.0 | — |
+
+<requirements>
+
+## Matriz de rastreio
+
+| Requisito | Task(s) | Teste(s) que comprovam |
+|---|---|---|
+| RF-01 | 1.0, 2.0, 5.0 | (preenchido ao concluir a task) |
+| RF-02 | 1.0, 2.0, 3.0, 5.0, 7.0 | |
+| RF-03 | 2.0, 4.0, 7.0 | |
+| RF-04 | 1.0, 2.0, 4.0, 7.0 | |
+| RF-05 | 1.0, 2.0, 4.0, 7.0 | |
+| RF-06 | 1.0, 4.0, 7.0 | |
+| RF-07 | 1.0, 2.0, 3.0, 5.0 | |
+| RF-08 | 5.0, 6.0 | |
+| RN-01 | 1.0 | |
+| RN-02 | 1.0, 2.0 | |
+| RN-03 | 1.0, 3.0 | |
+| RN-04 | 1.0 | |
+| RNF-01 | 1.0, 3.0 | |
+| RNF-02 | 3.0, 4.0 | |
+| RNF-03 | 4.0, 5.0 | |
+| RNF-04 | 4.0, 5.0 | `make generate-check`, dentro do `make check` |
+| RNF-05 | 4.0, 5.0 | |
+| RNF-06 | 7.0 | |
+| RNF-07 | todas | `make cover` · SonarCloud |
+
+</requirements>
+
+<notes>
+
+- **Migração:** a `000002`, da task 3.0, precisa de revisão humana antes do merge.
+- **Paralelismo:** a 5.0 e a 6.0 mexem no `internal/bootstrap/run.go` e no `compose.yaml`. Em paralelo, espere conflito nesses arquivos; em sequência, a ordem recomendada é 5.0 → 6.0 → 7.0.
+- **Pendência externa:** o grupo aceitar o `customerId` em `os.service-order.priced` (PRD §10). Não bloqueia nenhuma task desta spec.
+
+</notes>

@@ -1,6 +1,6 @@
 # PRD: Orçamento
 
-**Spec:** `002-orcamento` · **Status:** rascunho · **Data:** 2026-12-17
+**Spec:** `002-orcamento` · **Status:** aprovado · **Data:** 2026-12-17
 
 <task>Dar ao cliente da oficina um orçamento que ele consulta, aprova ou recusa, com prazo de validade, para a OS seguir para o pagamento.</task>
 
