@@ -20,6 +20,10 @@ const (
 	minJWTSecretLength = 32
 	// maxShutdownTimeout deixa folga antes dos 30 s em que o Kubernetes mata o processo (RNF-06).
 	maxShutdownTimeout = 25 * time.Second
+	// Limites da validade do orçamento (RF-06): menos de um minuto não dá tempo de o
+	// cliente responder, e mais de uma semana segura a OS demais.
+	minBudgetValidity = time.Minute
+	maxBudgetValidity = 168 * time.Hour
 )
 
 const (
@@ -28,6 +32,7 @@ const (
 	envLogLevel         = "LOG_LEVEL"
 	envReadinessTimeout = "READINESS_TIMEOUT"
 	envShutdownTimeout  = "SHUTDOWN_TIMEOUT"
+	envBudgetValidity   = "BUDGET_VALIDITY"
 )
 
 // Config guarda a configuração do serviço. DatabaseURL e JWTSecret são segredos: nunca vão para o log.
@@ -39,6 +44,7 @@ type Config struct {
 	LogLevel         slog.Level    `env:"LOG_LEVEL" envDefault:"info"`
 	ReadinessTimeout time.Duration `env:"READINESS_TIMEOUT" envDefault:"500ms"`
 	ShutdownTimeout  time.Duration `env:"SHUTDOWN_TIMEOUT" envDefault:"20s"`
+	BudgetValidity   time.Duration `env:"BUDGET_VALIDITY" envDefault:"48h"`
 }
 
 // problem liga um erro à variável que o causou.
@@ -124,6 +130,9 @@ func (c Config) validate() []problem {
 	}
 	if c.ShutdownTimeout <= 0 || c.ShutdownTimeout > maxShutdownTimeout {
 		report(envShutdownTimeout, "must be greater than zero and at most %s", maxShutdownTimeout)
+	}
+	if c.BudgetValidity < minBudgetValidity || c.BudgetValidity > maxBudgetValidity {
+		report(envBudgetValidity, "must be between %s and %s", minBudgetValidity, maxBudgetValidity)
 	}
 
 	return problems

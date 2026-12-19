@@ -14,14 +14,21 @@ const statusOK = "ok"
 // Server responde às rotas do contrato em api/openapi.yaml.
 type Server struct {
 	readiness port.ReadinessChecker
+	budgets   port.BudgetQueries
+	decisions port.BudgetDecisions
 	log       *slog.Logger
 }
 
 var _ StrictServerInterface = (*Server)(nil)
 
 // NewServer cria o Server.
-func NewServer(readiness port.ReadinessChecker, log *slog.Logger) *Server {
-	return &Server{readiness: readiness, log: log}
+func NewServer(
+	readiness port.ReadinessChecker,
+	budgets port.BudgetQueries,
+	decisions port.BudgetDecisions,
+	log *slog.Logger,
+) *Server {
+	return &Server{readiness: readiness, budgets: budgets, decisions: decisions, log: log}
 }
 
 // GetHealth é a liveness probe: não consulta nenhuma dependência, para que uma falha

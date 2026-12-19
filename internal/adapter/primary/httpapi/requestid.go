@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"uuid"
@@ -33,4 +34,33 @@ func requestIDFrom(ctx context.Context) string {
 	id, _ := ctx.Value(requestIDKey{}).(string)
 
 	return id
+}
+
+// WithRequestID envolve h para que todo registro feito com o contexto de uma requisição
+// leve o request_id dela. Serve para os logs de quem não conhece HTTP, como os casos de
+// uso: eles recebem o contexto, mas não sabem onde o ID fica.
+func WithRequestID(h slog.Handler) slog.Handler {
+	return requestIDHandler{Handler: h}
+}
+
+type requestIDHandler struct {
+	slog.Handler
+}
+
+func (h requestIDHandler) Handle(ctx context.Context, record slog.Record) error {
+	if id := requestIDFrom(ctx); id != "" {
+		// Clone, porque o registro pode ser repassado a outros handlers depois deste.
+		record = record.Clone()
+		record.AddAttrs(slog.String("request_id", id))
+	}
+
+	return h.Handler.Handle(ctx, record)
+}
+
+func (h requestIDHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return requestIDHandler{Handler: h.Handler.WithAttrs(attrs)}
+}
+
+func (h requestIDHandler) WithGroup(name string) slog.Handler {
+	return requestIDHandler{Handler: h.Handler.WithGroup(name)}
 }

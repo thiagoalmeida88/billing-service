@@ -16,6 +16,10 @@ servers:
 tags:
   - name: health
     description: Sondas usadas pelo Kubernetes
+  - name: budgets
+    description: |
+      Orçamento da OS. O cliente dono consulta, aprova e recusa; o atendente e o
+      administrador só consultam. Para outro cliente, o orçamento não existe (404).
 security:
   - bearerAuth: []
 paths:
@@ -57,7 +61,156 @@ paths:
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /v1/budgets/{budgetId}:
+    get:
+      operationId: getBudget
+      tags: [budgets]
+      summary: Consulta um orçamento pelo ID
+      description: |
+        Devolve qualquer revisão, inclusive uma substituída (`current: false`). Um orçamento
+        vencido sem resposta aparece como `EXPIRED`. A consulta não grava nada.
+      parameters:
+        - $ref: "#/components/parameters/BudgetId"
+      responses:
+        "200":
+          description: O orçamento.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Budget"
+              examples:
+                pending:
+                  $ref: "#/components/examples/PendingBudget"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /v1/budgets:
+    get:
+      operationId: getCurrentBudget
+      tags: [budgets]
+      summary: Consulta o orçamento atual de uma OS
+      description: "Devolve a revisão que vale para a OS, a única com `current: true`."
+      parameters:
+        - name: serviceOrderId
+          in: query
+          required: true
+          description: ID da OS no OS Service.
+          schema:
+            $ref: "#/components/schemas/ExternalId"
+          example: os-1001
+      responses:
+        "200":
+          description: O orçamento da revisão atual.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Budget"
+              examples:
+                pending:
+                  $ref: "#/components/examples/PendingBudget"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /v1/budgets/{budgetId}/approve:
+    post:
+      operationId: approveBudget
+      tags: [budgets]
+      summary: Aprova o orçamento
+      description: |
+        Só o cliente dono aprova. Aprovar de novo devolve o mesmo orçamento, sem mudar nada.
+        Um orçamento vencido, substituído, recusado ou cancelado não aceita aprovação (409).
+      parameters:
+        - $ref: "#/components/parameters/BudgetId"
+      responses:
+        "200":
+          description: O orçamento aprovado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Budget"
+              examples:
+                approved:
+                  $ref: "#/components/examples/ApprovedBudget"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /v1/budgets/{budgetId}/reject:
+    post:
+      operationId: rejectBudget
+      tags: [budgets]
+      summary: Recusa o orçamento
+      description: |
+        Só o cliente dono recusa, com um motivo da lista. Recusar de novo com o mesmo motivo
+        devolve o mesmo orçamento; com outro motivo, 409.
+      parameters:
+        - $ref: "#/components/parameters/BudgetId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectRequest"
+            example:
+              reason: PRICE_TOO_HIGH
+      responses:
+        "200":
+          description: O orçamento recusado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Budget"
+              examples:
+                rejected:
+                  $ref: "#/components/examples/RejectedBudget"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
 components:
+  parameters:
+    BudgetId:
+      name: budgetId
+      in: path
+      required: true
+      description: ID do orçamento (UUID).
+      schema:
+        type: string
+        format: uuid
+        x-go-type: uuid.UUID
+        x-go-type-import:
+          path: uuid
+      example: 01937a6e-8f2a-7c3b-9d4e-5f6a7b8c9d0e
   securitySchemes:
     bearerAuth:
       type: http
@@ -65,6 +218,99 @@ components:
       bearerFormat: JWT
       description: JWT HS256 emitido pela autenticação da oficina.
   schemas:
+    ExternalId:
+      type: string
+      description: ID de outro serviço.
+      pattern: "^[A-Za-z0-9._-]{1,64}$"
+      example: os-1001
+    BudgetStatus:
+      type: string
+      description: |
+        `EXPIRED` quando a validade acabou sem resposta do cliente. `CANCELED` quando a OS
+        foi cancelada.
+      enum: [PENDING_APPROVAL, APPROVED, REJECTED, EXPIRED, CANCELED]
+    RejectionReason:
+      type: string
+      enum: [PRICE_TOO_HIGH, NOT_NOW, ELSEWHERE, OTHER]
+    BudgetItemType:
+      type: string
+      enum: [SERVICE, PART]
+    BudgetItem:
+      type: object
+      required: [type, referenceId, description, quantity, unitPriceCents]
+      properties:
+        type:
+          $ref: "#/components/schemas/BudgetItemType"
+        referenceId:
+          $ref: "#/components/schemas/ExternalId"
+        description:
+          type: string
+          example: Troca de óleo
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 9999
+          example: 1
+        unitPriceCents:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Preço de uma unidade, em centavos.
+          example: 15000
+    Budget:
+      type: object
+      description: Uma revisão do orçamento da OS. Não traz o ID do cliente.
+      required: [id, serviceOrderId, revision, status, current, items, totalCents, createdAt, validUntil]
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: uuid
+        serviceOrderId:
+          $ref: "#/components/schemas/ExternalId"
+        revision:
+          type: integer
+          minimum: 1
+          description: Revisão da OS que gerou este orçamento.
+        status:
+          $ref: "#/components/schemas/BudgetStatus"
+        current:
+          type: boolean
+          description: "`false` quando uma revisão mais nova substituiu esta."
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/BudgetItem"
+        totalCents:
+          type: integer
+          format: int64
+          description: Soma dos itens, em centavos.
+        createdAt:
+          type: string
+          format: date-time
+        validUntil:
+          type: string
+          format: date-time
+          description: Até quando o cliente pode responder.
+        approvedAt:
+          type: string
+          format: date-time
+        rejectedAt:
+          type: string
+          format: date-time
+        rejectionReason:
+          $ref: "#/components/schemas/RejectionReason"
+        canceledAt:
+          type: string
+          format: date-time
+    RejectRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          $ref: "#/components/schemas/RejectionReason"
     HealthStatus:
       type: object
       required: [status]
@@ -79,7 +325,9 @@ components:
       properties:
         type:
           type: string
-          description: URI do tipo de erro. `about:blank` quando o status já diz tudo.
+          description: |
+            URI do tipo de erro. `about:blank` quando o status já diz tudo. Os conflitos do
+            orçamento têm tipo próprio, como `/problems/budget-expired`.
           example: about:blank
         title:
           type: string
@@ -98,6 +346,46 @@ components:
           description: Caminho da requisição que falhou.
           example: /v1/nao-existe
   responses:
+    BadRequest:
+      description: Parâmetro ou corpo inválido. O `detail` cita o campo e a regra, sem repetir o valor enviado.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: "reason: must be PRICE_TOO_HIGH, NOT_NOW, ELSEWHERE or OTHER"
+            instance: /v1/budgets/01937a6e-8f2a-7c3b-9d4e-5f6a7b8c9d0e/reject
+    Forbidden:
+      description: O token é válido, mas o papel não permite a operação.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Forbidden
+            status: 403
+            instance: /v1/budgets/01937a6e-8f2a-7c3b-9d4e-5f6a7b8c9d0e/approve
+    Conflict:
+      description: |
+        O estado do orçamento não permite a operação. O `type` diz o motivo:
+        `/problems/budget-expired`, `/problems/budget-superseded`,
+        `/problems/budget-invalid-transition`, `/problems/budget-already-approved`,
+        `/problems/service-order-canceled` ou `/problems/budget-conflict` (outra gravação
+        mudou o orçamento ao mesmo tempo; leia de novo antes de tentar outra vez).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: /problems/budget-expired
+            title: Conflict
+            status: 409
+            detail: The budget expired without an answer.
+            instance: /v1/budgets/01937a6e-8f2a-7c3b-9d4e-5f6a7b8c9d0e/approve
     Unauthorized:
       description: Token ausente, inválido ou expirado.
       headers:
@@ -165,3 +453,70 @@ components:
             title: Service Unavailable
             status: 503
             instance: /v1/ready
+  examples:
+    PendingBudget:
+      value:
+        id: 01937a6e-8f2a-7c3b-9d4e-5f6a7b8c9d0e
+        serviceOrderId: os-1001
+        revision: 1
+        status: PENDING_APPROVAL
+        current: true
+        items:
+          - type: SERVICE
+            referenceId: svc-oil
+            description: Troca de óleo
+            quantity: 1
+            unitPriceCents: 15000
+          - type: PART
+            referenceId: part-filter
+            description: Filtro de óleo
+            quantity: 2
+            unitPriceCents: 5000
+        totalCents: 25000
+        createdAt: "2026-12-18T13:00:00Z"
+        validUntil: "2026-12-20T13:00:00Z"
+    ApprovedBudget:
+      value:
+        id: 01937a6e-8f2a-7c3b-9d4e-5f6a7b8c9d0e
+        serviceOrderId: os-1001
+        revision: 1
+        status: APPROVED
+        current: true
+        items:
+          - type: SERVICE
+            referenceId: svc-oil
+            description: Troca de óleo
+            quantity: 1
+            unitPriceCents: 15000
+          - type: PART
+            referenceId: part-filter
+            description: Filtro de óleo
+            quantity: 2
+            unitPriceCents: 5000
+        totalCents: 25000
+        createdAt: "2026-12-18T13:00:00Z"
+        validUntil: "2026-12-20T13:00:00Z"
+        approvedAt: "2026-12-18T14:30:00Z"
+    RejectedBudget:
+      value:
+        id: 01937a6e-8f2a-7c3b-9d4e-5f6a7b8c9d0e
+        serviceOrderId: os-1001
+        revision: 1
+        status: REJECTED
+        current: true
+        items:
+          - type: SERVICE
+            referenceId: svc-oil
+            description: Troca de óleo
+            quantity: 1
+            unitPriceCents: 15000
+          - type: PART
+            referenceId: part-filter
+            description: Filtro de óleo
+            quantity: 2
+            unitPriceCents: 5000
+        totalCents: 25000
+        createdAt: "2026-12-18T13:00:00Z"
+        validUntil: "2026-12-20T13:00:00Z"
+        rejectedAt: "2026-12-18T14:30:00Z"
+        rejectionReason: PRICE_TOO_HIGH

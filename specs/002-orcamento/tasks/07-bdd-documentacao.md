@@ -34,7 +34,7 @@ Ao fim desta task, os critérios de aceite do PRD viram cenários Gherkin em por
 - [ ] 7.1 Adicionar o godog v0.16.0 ao `go.mod` e ao `test-libraries` do `.golangci.yml`, para barrar o uso fora de teste.
 - [ ] 7.2 `test/bdd/features/orcamento.feature`, com `# language: pt`: aprovação, recusa, motivo inválido, expiração, outro cliente e nova revisão depois da recusa.
 - [ ] 7.3 `test/bdd/bdd_integration_test.go` (`//go:build integration`): sobe o Postgres, aplica as migrações, monta o `httpapi.NewHandler` num `httptest.Server` com relógio controlado e roda o `godog.TestSuite` com `Options.TestingT`.
-- [ ] 7.4 Passos em Go que assinam os tokens no teste, chamam a API e conferem status e corpo. O passo de tempo adianta o relógio, sem `time.Sleep`.
+- [ ] 7.4 Passos em Go que assinam os tokens no teste, chamam a API e conferem status e corpo. O passo de tempo adianta o relógio, sem `time.Sleep`. Pendência da task 4.0: o `newHandler` do `bootstrap` passa a receber `now func() time.Time` (o `serve` passa o `clock`), para o BDD controlar o relógio. Depois disso, trocar o teste de vencido em `run_integration_test.go`, que hoje cria o orçamento 49 h no passado, por um que adianta o relógio.
 - [ ] 7.5 `docs/contexto/README.md`: registrar a D5 (pagamento antes do reparo) e a D20 (OS sem aprovação cancelada pelo OS Service 7 dias depois da criação) e tirá-las de "Ainda em aberto".
 - [ ] 7.6 `CLAUDE.md` e `README.md`: o sqlc em `tools/go.mod`, o `make seed`, as rotas de dev, as variáveis novas e como rodar o BDD.
 

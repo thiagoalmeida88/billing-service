@@ -5,11 +5,15 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"slices"
 	"syscall"
 	"time"
+	"uuid"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/thiagoalmeida88/billing-service/db"
 	"github.com/thiagoalmeida88/billing-service/internal/adapter/primary/httpapi"
@@ -95,14 +99,7 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	readiness := service.NewReadiness(cfg.ReadinessTimeout, postgres.NewPinger(pool))
-
-	handler := httpapi.NewHandler(httpapi.NewServer(readiness, log), httpapi.AuthConfig{
-		Secret:  cfg.JWTSecret,
-		Issuers: cfg.JWTIssuers,
-		Now:     time.Now,
-	}, log)
-	srv := httpserver.New(cfg.HTTPAddr, handler)
+	srv := httpserver.New(cfg.HTTPAddr, newHandler(cfg, pool, log))
 	// Sem isto, os erros internos do net/http sairiam em texto, fora do padrão JSON.
 	srv.ErrorLog = slog.NewLogLogger(log.Handler(), slog.LevelError)
 
@@ -139,4 +136,29 @@ func serve(ctx context.Context) error {
 	log.Info("stopped")
 
 	return nil
+}
+
+// newHandler monta a API sobre o banco: repositório, casos de uso e rotas.
+func newHandler(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler {
+	readiness := service.NewReadiness(cfg.ReadinessTimeout, postgres.NewPinger(pool))
+	store := postgres.NewBudgetStore(pool)
+	// Os casos de uso não conhecem HTTP: o decorador põe o request_id nos logs deles.
+	budgets := service.NewBudgets(store, store, clock, uuid.NewV7, cfg.BudgetValidity,
+		slog.New(httpapi.WithRequestID(log.Handler())))
+
+	return httpapi.NewHandler(httpapi.NewServer(readiness, budgets, budgets, log), httpapi.AuthConfig{
+		Secret:  cfg.JWTSecret,
+		Issuers: cfg.JWTIssuers,
+		Now:     time.Now,
+	}, log)
+}
+
+// clock é o relógio dos casos de uso.
+var clock = truncated(time.Now)
+
+// truncated devolve o relógio now em UTC, truncado em microssegundos. O Postgres guarda
+// microssegundos: sem truncar, a resposta logo depois de aprovar mostraria uma data que um
+// GET posterior não repete.
+func truncated(now func() time.Time) func() time.Time {
+	return func() time.Time { return now().UTC().Truncate(time.Microsecond) }
 }

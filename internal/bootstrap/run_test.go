@@ -293,3 +293,16 @@ func TestRunAuthentication(t *testing.T) {
 	stop()
 	requireStopped(t, result)
 }
+
+func TestClock(t *testing.T) {
+	t.Parallel()
+
+	brasilia := time.FixedZone("BRT", -3*3600)
+	fixed := time.Date(2026, 12, 19, 10, 30, 0, 123456789, brasilia)
+
+	got := bootstrap.Truncated(func() time.Time { return fixed })()
+
+	assert.Equal(t, time.Date(2026, 12, 19, 13, 30, 0, 123456000, time.UTC), got,
+		"RF-04 RF-06 UTC, cut to the microseconds that timestamptz keeps")
+	assert.Equal(t, time.UTC, bootstrap.Clock().Location(), "the real clock uses the same rule")
+}

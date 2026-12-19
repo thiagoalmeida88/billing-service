@@ -27,7 +27,7 @@ func setEnv(t *testing.T, vars map[string]string) {
 
 	for _, key := range []string{
 		"DATABASE_URL", "JWT_SECRET", "JWT_ISSUERS", "HTTP_ADDR",
-		"LOG_LEVEL", "READINESS_TIMEOUT", "SHUTDOWN_TIMEOUT",
+		"LOG_LEVEL", "READINESS_TIMEOUT", "SHUTDOWN_TIMEOUT", "BUDGET_VALIDITY",
 	} {
 		value, ok := vars[key]
 		t.Setenv(key, value) // registra a restauração do valor original
@@ -54,6 +54,7 @@ func TestLoad(t *testing.T) {
 				LogLevel:         slog.LevelInfo,
 				ReadinessTimeout: 500 * time.Millisecond,
 				ShutdownTimeout:  20 * time.Second,
+				BudgetValidity:   48 * time.Hour,
 			},
 		},
 		{
@@ -66,6 +67,7 @@ func TestLoad(t *testing.T) {
 				"LOG_LEVEL":         "debug",
 				"READINESS_TIMEOUT": "1s",
 				"SHUTDOWN_TIMEOUT":  "25s",
+				"BUDGET_VALIDITY":   "168h",
 			},
 			want: config.Config{
 				DatabaseURL:      databaseURL,
@@ -75,6 +77,21 @@ func TestLoad(t *testing.T) {
 				LogLevel:         slog.LevelDebug,
 				ReadinessTimeout: time.Second,
 				ShutdownTimeout:  25 * time.Second,
+				BudgetValidity:   168 * time.Hour,
+			},
+		},
+		{
+			name: "RF-06 accepts the shortest BUDGET_VALIDITY",
+			vars: map[string]string{"DATABASE_URL": databaseURL, "JWT_SECRET": validSecret, "BUDGET_VALIDITY": "1m"},
+			want: config.Config{
+				DatabaseURL:      databaseURL,
+				JWTSecret:        validSecret,
+				JWTIssuers:       []string{"techchallenge-auth-lambda", "techchallenge-app"},
+				HTTPAddr:         ":8080",
+				LogLevel:         slog.LevelInfo,
+				ReadinessTimeout: 500 * time.Millisecond,
+				ShutdownTimeout:  20 * time.Second,
+				BudgetValidity:   time.Minute,
 			},
 		},
 	}
@@ -127,6 +144,9 @@ func TestLoadInvalid(t *testing.T) {
 		{name: "RF-05 zero READINESS_TIMEOUT", override: map[string]string{"READINESS_TIMEOUT": "0s"}, mentions: []string{"READINESS_TIMEOUT"}},
 		{name: "RF-05 negative SHUTDOWN_TIMEOUT", override: map[string]string{"SHUTDOWN_TIMEOUT": "-1s"}, mentions: []string{"SHUTDOWN_TIMEOUT"}},
 		{name: "RNF-06 SHUTDOWN_TIMEOUT above 25s", override: map[string]string{"SHUTDOWN_TIMEOUT": "26s"}, mentions: []string{"SHUTDOWN_TIMEOUT", "25s"}},
+		{name: "RF-06 BUDGET_VALIDITY below 1m", override: map[string]string{"BUDGET_VALIDITY": "59s"}, mentions: []string{"BUDGET_VALIDITY", "1m0s", "168h"}},
+		{name: "RF-06 BUDGET_VALIDITY above 168h", override: map[string]string{"BUDGET_VALIDITY": "169h"}, mentions: []string{"BUDGET_VALIDITY", "168h"}},
+		{name: "RF-06 malformed BUDGET_VALIDITY", override: map[string]string{"BUDGET_VALIDITY": "2 days"}, mentions: []string{"BUDGET_VALIDITY"}},
 	}
 
 	for _, tc := range tests {
