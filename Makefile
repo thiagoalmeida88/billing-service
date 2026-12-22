@@ -19,7 +19,7 @@ IMAGE_MAX_BYTES := 52428800
 # Projeto e porta próprios, para o smoke não mexer no ambiente de quem está desenvolvendo.
 SMOKE_COMPOSE := API_PORT=0 docker compose --project-name billing-smoke
 
-.PHONY: check run docker-build smoke migrate-up migrate-down generate generate-check fmt-check vet lint test test-integration cover vuln
+.PHONY: check run seed docker-build smoke migrate-up migrate-down generate generate-check fmt-check vet lint test test-integration cover vuln
 
 ## check: definição de pronto; o CI roda este mesmo alvo
 check:
@@ -35,6 +35,10 @@ check:
 ## run: sobe o Postgres, aplica as migrações e sobe a API no Docker
 run:
 	docker compose up --build
+
+## seed: carrega no ambiente do make run um orçamento em cada estado; rodar de novo não duplica
+seed:
+	docker compose --profile seed run --rm seed
 
 ## docker-build: gera a imagem do serviço
 docker-build:

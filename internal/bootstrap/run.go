@@ -26,7 +26,7 @@ import (
 )
 
 // ErrUsage indica argumentos de linha de comando desconhecidos.
-var ErrUsage = errors.New("usage: billing-api [serve | migrate up | migrate down]")
+var ErrUsage = errors.New("usage: billing-api [serve | migrate up | migrate down | seed]")
 
 // Run executa o modo pedido em args, os argumentos da linha de comando. Sem argumentos,
 // sobe a API.
@@ -38,6 +38,8 @@ func Run(ctx context.Context, args []string) error {
 		return migrate("up", (*database.Migrator).Up)
 	case slices.Equal(args, []string{"migrate", "down"}):
 		return migrate("down", (*database.Migrator).Down)
+	case slices.Equal(args, []string{"seed"}):
+		return seed(ctx)
 	default:
 		return ErrUsage
 	}

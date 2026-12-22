@@ -207,3 +207,62 @@ func TestLoadKeepsTheDevRoutesOffByDefault(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, got.DevRoutesEnabled, "RF-08 the dev routes are off unless someone turns them on")
 }
+
+func TestLoadSeed(t *testing.T) {
+	for name, tc := range map[string]struct {
+		vars map[string]string
+		want config.Seed
+	}{
+		"RF-08 does not need the JWT secret and applies the default validity": {
+			vars: map[string]string{"DATABASE_URL": databaseURL},
+			want: config.Seed{DatabaseURL: databaseURL, BudgetValidity: 48 * time.Hour},
+		},
+		"RF-08 RF-06 reads BUDGET_VALIDITY": {
+			vars: map[string]string{"DATABASE_URL": databaseURL, "BUDGET_VALIDITY": "2h"},
+			want: config.Seed{DatabaseURL: databaseURL, BudgetValidity: 2 * time.Hour},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setEnv(t, tc.vars)
+
+			got, err := config.LoadSeed()
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestLoadSeedInvalid(t *testing.T) {
+	for name, tc := range map[string]struct {
+		vars     map[string]string
+		mentions []string
+	}{
+		"RF-08 missing DATABASE_URL": {vars: map[string]string{}, mentions: []string{"DATABASE_URL"}},
+		"RF-08 RF-06 BUDGET_VALIDITY above 168h": {
+			vars:     map[string]string{"DATABASE_URL": databaseURL, "BUDGET_VALIDITY": "169h"},
+			mentions: []string{"BUDGET_VALIDITY", "168h"},
+		},
+		"RF-08 RF-06 malformed BUDGET_VALIDITY names the variable once": {
+			vars:     map[string]string{"DATABASE_URL": databaseURL, "BUDGET_VALIDITY": "2 days"},
+			mentions: []string{"BUDGET_VALIDITY"},
+		},
+		"RF-08 reports both variables at once": {
+			vars:     map[string]string{"BUDGET_VALIDITY": "59s"},
+			mentions: []string{"DATABASE_URL", "BUDGET_VALIDITY"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setEnv(t, tc.vars)
+
+			got, err := config.LoadSeed()
+
+			require.Error(t, err)
+			assert.Equal(t, config.Seed{}, got)
+			for _, want := range tc.mentions {
+				assert.Equal(t, 1, strings.Count(err.Error(), want), "%s must be mentioned exactly once", want)
+			}
+			assert.NotContains(t, err.Error(), dbPassword, "the error must not leak secrets")
+		})
+	}
+}

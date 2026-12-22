@@ -201,12 +201,42 @@ func TestRunUsage(t *testing.T) {
 		"RF-07 two words in one argument":         {"migrate up"},
 		"RF-07 empty argument":                    {""},
 		"RF-07 unknown command":                   {"server"},
+		"RF-08 seed with an unexpected argument":  {"seed", "extra"},
+		"RF-08 seed in uppercase":                 {"SEED"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := bootstrap.Run(t.Context(), args)
 
 			require.ErrorIs(t, err, bootstrap.ErrUsage)
 			assert.ErrorContains(t, err, "migrate up")
+			assert.ErrorContains(t, err, "seed", "RF-08 the usage lists the seed")
+		})
+	}
+}
+
+// O seed é aceito como comando: os erros são os da configuração e do banco, nunca o de uso.
+func TestRunSeedErrors(t *testing.T) {
+	t.Setenv("JWT_SECRET", "")
+
+	for name, tc := range map[string]struct {
+		databaseURL, validity, mentions string
+	}{
+		"RF-08 seed names the missing variable":      {databaseURL: "", mentions: "DATABASE_URL"},
+		"RF-08 seed checks the validity limits":      {databaseURL: unreachableDatabase, validity: "169h", mentions: "BUDGET_VALIDITY"},
+		"RF-08 seed fails when the database is down": {databaseURL: unreachableDatabase, mentions: "seed seed-os-pending revision 1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", tc.databaseURL)
+			t.Setenv("BUDGET_VALIDITY", tc.validity)
+			if tc.validity == "" {
+				require.NoError(t, os.Unsetenv("BUDGET_VALIDITY"))
+			}
+
+			err := bootstrap.Run(t.Context(), []string{"seed"})
+
+			require.Error(t, err)
+			assert.NotErrorIs(t, err, bootstrap.ErrUsage)
+			assert.ErrorContains(t, err, tc.mentions)
 		})
 	}
 }
@@ -235,6 +265,7 @@ func TestRunInvalidDatabaseURL(t *testing.T) {
 		"RF-05 without arguments": nil,
 		"RF-05 serve":             {"serve"},
 		"RF-05 migrate":           {"migrate", "up"},
+		"RF-08 seed":              {"seed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := bootstrap.Run(t.Context(), args)

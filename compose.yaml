@@ -52,5 +52,15 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # Só com make seed: carrega orçamentos de exemplo, um em cada estado, pelos casos de uso.
+  seed:
+    <<: *billing
+    command: ["seed"]
+    environment: *database-environment
+    profiles: [seed]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
 volumes:
   postgres-data:
