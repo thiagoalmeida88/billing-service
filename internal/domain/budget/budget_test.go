@@ -125,6 +125,7 @@ func TestNewInvalid(t *testing.T) {
 		{name: "RF-01 rejects a blank description", change: func(p *budget.NewParams) { p.Items[0].Description = "   " }, field: "items[0].description"},
 		{name: "RF-01 rejects a description longer than 200 characters", change: func(p *budget.NewParams) { p.Items[0].Description = strings.Repeat("é", 201) }, field: "items[0].description"},
 		{name: "RF-01 rejects a description that is not UTF-8", change: func(p *budget.NewParams) { p.Items[0].Description = "\xff" }, field: "items[0].description"},
+		{name: "RF-01 RNF-03 rejects a description with the NUL character", change: func(p *budget.NewParams) { p.Items[0].Description = "a\x00b" }, field: "items[0].description"},
 		{name: "RF-01 rejects quantity 0", change: func(p *budget.NewParams) { p.Items[0].Quantity = 0 }, field: "items[0].quantity"},
 		{name: "RF-01 rejects quantity above 9999", change: func(p *budget.NewParams) { p.Items[0].Quantity = 10000 }, field: "items[0].quantity"},
 		{name: "RF-01 rejects a negative unit price", change: func(p *budget.NewParams) { p.Items[0].UnitPriceCents = -1 }, field: "items[0].unitPriceCents"},

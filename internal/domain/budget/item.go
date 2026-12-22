@@ -45,7 +45,7 @@ func newItem(p ItemParams) (Item, *ValidationError) {
 	case !externalID.MatchString(p.ReferenceID):
 		return Item{}, invalid("referenceId", externalIDRule)
 	case !validDescription(p.Description):
-		return Item{}, invalid("description", "must have 1 to 200 characters and not be blank")
+		return Item{}, invalid("description", "must have 1 to 200 characters, not be blank and not contain U+0000")
 	case p.Quantity < 1 || p.Quantity > maxQuantity:
 		return Item{}, invalid("quantity", "must be between 1 and 9999")
 	case p.UnitPriceCents < 0:
@@ -62,7 +62,9 @@ func newItem(p ItemParams) (Item, *ValidationError) {
 }
 
 func validDescription(s string) bool {
-	if !utf8.ValidString(s) || strings.TrimSpace(s) == "" {
+	// O U+0000 é UTF-8 válido, mas o Postgres não o grava em text: sem recusar aqui, o dado
+	// inválido só falharia no banco, como erro inesperado.
+	if !utf8.ValidString(s) || strings.ContainsRune(s, 0) || strings.TrimSpace(s) == "" {
 		return false
 	}
 
