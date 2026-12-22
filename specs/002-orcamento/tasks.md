@@ -23,7 +23,7 @@ Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluída (com `make che
 | [x] | [4.0 API de consulta, aprovação e recusa](tasks/04-api-consulta-decisao.md) | high | 3.0 | não | [Aprovada com ressalvas](reviews/04.md) |
 | [x] | [5.0 Rotas de desenvolvimento](tasks/05-rotas-desenvolvimento.md) | medium | 4.0 | sim, com 6.0 | [Aprovada com ressalvas](reviews/05.md) |
 | [x] | [6.0 Seed de exemplo](tasks/06-seed.md) | low | 4.0 | sim, com 5.0 | [Aprovada com ressalvas](reviews/06.md) |
-| [ ] | [7.0 BDD e documentação](tasks/07-bdd-documentacao.md) | medium | 5.0 | sim, com 6.0 | — |
+| [x] | [7.0 BDD e documentação](tasks/07-bdd-documentacao.md) | medium | 5.0 | sim, com 6.0 | [Aprovada com ressalvas](reviews/07.md) |
 
 <requirements>
 
@@ -32,11 +32,11 @@ Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluída (com `make che
 | Requisito | Task(s) | Teste(s) que comprovam |
 |---|---|---|
 | RF-01 | 1.0, 2.0, 5.0 | 1.0: `TestNew/RF-01 ...` · `TestNewInvalid/RF-01 ...` · `TestNewAcceptsLimits` · `TestItemTypeValid` · 2.0: `TestPrice/RF-01 ...` · `TestPriceFailures/RF-01 ...` · 5.0: `TestDevRoutesCreate/RF-01 ...` · `TestDevRoutesAPI/RF-01 ...` |
-| RF-02 | 1.0, 2.0, 3.0, 5.0, 7.0 | 1.0: `TestSupersede/RF-02 ...` · `TestCanBeReplaced/RF-02 ...` · `TestApprove/RF-02 ...` · `TestReject/RF-02 ...` · 2.0: `TestPrice/RF-02 ...` · `TestApproveOutcomes/RF-02 ...` · `TestPriceFailures/RF-02 ...` · 3.0: `TestBudgetStoreRoundTrip/RF-02 ...` · `TestBudgetStoreServiceOrder/RF-02 ...` · `TestRunMigrate` · 5.0: `TestDevRoutesCreate/RF-02 ...` · `TestDevRoutesAPI/RF-01 RF-02 ...` · `TestDevRoutesAPI/RF-02 RN-02 ...` |
-| RF-03 | 1.0, 2.0, 4.0, 7.0 | 1.0: `TestOwnedBy/RF-03 ...` · 2.0: `TestGet/RF-03 ...` · `TestGetView/RF-03 ...` · `TestGetCurrent/RF-03 ...` · 4.0: `TestBudgetRoutes/RF-03 ...` · `TestBudgetRoutesActor/RF-03 ...` · `TestBudgetRoutesBadRequests/RF-03 ...` · `TestBudgetAPI/RF-03 ...` |
-| RF-04 | 1.0, 2.0, 4.0, 7.0 | 1.0: `TestApprove/RF-04 ...` · `TestTransitionsRejectAZeroInstant/RF-04 ...` · 2.0: `TestApprove/RF-04 ...` · `TestApproveOutcomes/RF-04 ...` · 4.0: `TestBudgetRoutes/RF-04 ...` · `TestBudgetRoutesErrors/RF-04 ...` · `TestBudgetAPI/RF-04 ...` · `TestClock` |
-| RF-05 | 1.0, 2.0, 4.0, 7.0 | 1.0: `TestReject/RF-05 ...` · `TestRejectWithInvalidReasonNamesTheField` · `TestRejectionReasonValid` · 2.0: `TestReject/RF-05 ...` · `TestGetView/RF-05 ...` · 4.0: `TestBudgetRoutes/RF-05 ...` · `TestBudgetRoutesErrors/RF-05 ...` · `TestBudgetAPI/RF-05 ...` |
-| RF-06 | 1.0, 2.0, 4.0, 7.0 | 1.0: `TestStatus/RF-06 ...` · `TestApprove/RF-06 ...` · `TestRehydrateKeepsTheStoredStatusUntilTheDeadline` · `TestStoredStatusIgnoresTheValidity` · 2.0: `TestGetView/RF-06 ...` · `TestApproveOutcomes/RF-06 ...` · 4.0: `TestLoad/RF-06 ...` · `TestLoadInvalid/RF-06 ...` · `TestBudgetRoutesErrors/RF-06 ...` · `TestBudgetAPI/RF-06 ...` |
+| RF-02 | 1.0, 2.0, 3.0, 5.0, 7.0 | 1.0: `TestSupersede/RF-02 ...` · `TestCanBeReplaced/RF-02 ...` · `TestApprove/RF-02 ...` · `TestReject/RF-02 ...` · 2.0: `TestPrice/RF-02 ...` · `TestApproveOutcomes/RF-02 ...` · `TestPriceFailures/RF-02 ...` · 3.0: `TestBudgetStoreRoundTrip/RF-02 ...` · `TestBudgetStoreServiceOrder/RF-02 ...` · `TestRunMigrate` · 5.0: `TestDevRoutesCreate/RF-02 ...` · `TestDevRoutesAPI/RF-01 RF-02 ...` · `TestDevRoutesAPI/RF-02 RN-02 ...` · 7.0: `TestBudgetFeatures/RF-02 ...` |
+| RF-03 | 1.0, 2.0, 4.0, 7.0 | 1.0: `TestOwnedBy/RF-03 ...` · 2.0: `TestGet/RF-03 ...` · `TestGetView/RF-03 ...` · `TestGetCurrent/RF-03 ...` · 4.0: `TestBudgetRoutes/RF-03 ...` · `TestBudgetRoutesActor/RF-03 ...` · `TestBudgetRoutesBadRequests/RF-03 ...` · `TestBudgetAPI/RF-03 ...` · 7.0: `TestBudgetFeatures/RF-03 ...` |
+| RF-04 | 1.0, 2.0, 4.0, 7.0 | 1.0: `TestApprove/RF-04 ...` · `TestTransitionsRejectAZeroInstant/RF-04 ...` · 2.0: `TestApprove/RF-04 ...` · `TestApproveOutcomes/RF-04 ...` · 4.0: `TestBudgetRoutes/RF-04 ...` · `TestBudgetRoutesErrors/RF-04 ...` · `TestBudgetAPI/RF-04 ...` · `TestClock` · 7.0: `TestBudgetFeatures/RF-04 ...` |
+| RF-05 | 1.0, 2.0, 4.0, 7.0 | 1.0: `TestReject/RF-05 ...` · `TestRejectWithInvalidReasonNamesTheField` · `TestRejectionReasonValid` · 2.0: `TestReject/RF-05 ...` · `TestGetView/RF-05 ...` · 4.0: `TestBudgetRoutes/RF-05 ...` · `TestBudgetRoutesErrors/RF-05 ...` · `TestBudgetAPI/RF-05 ...` · 7.0: `TestBudgetFeatures/RF-05 ...` |
+| RF-06 | 1.0, 2.0, 4.0, 7.0 | 1.0: `TestStatus/RF-06 ...` · `TestApprove/RF-06 ...` · `TestRehydrateKeepsTheStoredStatusUntilTheDeadline` · `TestStoredStatusIgnoresTheValidity` · 2.0: `TestGetView/RF-06 ...` · `TestApproveOutcomes/RF-06 ...` · 4.0: `TestLoad/RF-06 ...` · `TestLoadInvalid/RF-06 ...` · `TestBudgetRoutesErrors/RF-06 ...` · `TestBudgetAPI/RF-06 ...` · 7.0: `TestBudgetFeatures/RF-06 ...` |
 | RF-07 | 1.0, 2.0, 3.0, 5.0 | 1.0: `TestCancel/RF-07 ...` · 2.0: `TestCancel/RF-07 ...` · `TestCancelFailures/RF-07 ...` · `TestPrice/RF-07 ...` · 3.0: `TestBudgetStoreServiceOrder/RF-07 ...` · `TestBudgetStoreSerializesTheServiceOrder` · 5.0: `TestDevRoutesCancel/RF-07 ...` · `TestDevRoutesAPI/RF-07 ...` (inclui a corrida criar × cancelar) |
 | RF-08 | 5.0, 6.0 | 5.0: `TestDevRoutesMiddleware/RF-08 ...` · `TestDevRoutesRoles/RF-08 ...` · `TestLoadKeepsTheDevRoutesOffByDefault` · `TestLoadInvalid/RF-08 ...` · `TestRunWarnsWhenTheDevRoutesAreOn` · `TestBudgetAPI/RF-08 ...` · `TestDevRoutesAPI/RF-08 ...` · 6.0: `TestRunSeed/RF-08 ...` · `TestRunSeedErrors/RF-08 ...` · `TestRunUsage/RF-08 ...` · `TestRunInvalidDatabaseURL/RF-08 seed` · `TestLoadSeed/RF-08 ...` · `TestLoadSeedInvalid/RF-08 ...` |
 | RN-01 | 1.0 | 1.0: `TestStatusValid` · `TestErrorsAreDistinctForRN01` · `TestApprove` · `TestReject` |
@@ -48,7 +48,7 @@ Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluída (com `make che
 | RNF-03 | 4.0, 5.0 | 4.0: `TestBudgetRoutesErrors/RNF-03 ...` · `TestBudgetRoutesBadRequests` · `TestBudgetRoutesWithoutIdentity` · 5.0: `TestDevRoutesCreate` · `TestDevRoutesCancel` · `TestDevRoutesWithoutIdentity` |
 | RNF-04 | 4.0, 5.0 | `make generate-check`, dentro do `make check` · 4.0: as quatro rotas em `api/openapi.yaml`, com exemplos · 5.0: as duas rotas de dev, com exemplos |
 | RNF-05 | 2.0, 4.0, 5.0 | 2.0: `TestBudgetLogPrivacy` · 4.0: `TestBudgetRoutesKeepTheTokenOutOfTheLog` · `TestWithRequestID/RNF-05 ...` · `TestBudgetAPI/RNF-05 ...` · 5.0: `TestDevRoutesAPI/RNF-05 ...` |
-| RNF-06 | 7.0 | |
+| RNF-06 | 7.0 | 7.0: `TestBudgetFeatures` (cenários `RF-xx RNF-06 ...` de `orcamento.feature`), no `make check` |
 | RNF-07 | todas | `make cover` · SonarCloud |
 
 </requirements>

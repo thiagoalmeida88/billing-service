@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -148,6 +149,17 @@ type budgetAPI struct {
 	url   string
 	store *postgres.BudgetStore
 	logs  *safeBuffer
+	// ahead é quanto o relógio dos casos de uso está adiantado. Atômico porque o servidor o
+	// lê em outra goroutine.
+	ahead atomic.Int64
+}
+
+// advance adianta o relógio dos casos de uso até o fim do teste t.
+func (api *budgetAPI) advance(t *testing.T, d time.Duration) {
+	t.Helper()
+
+	api.ahead.Store(int64(d))
+	t.Cleanup(func() { api.ahead.Store(0) })
 }
 
 func newBudgetAPI(t *testing.T, devRoutes bool) *budgetAPI {
@@ -176,10 +188,13 @@ func newBudgetAPI(t *testing.T, devRoutes bool) *budgetAPI {
 		BudgetValidity:   48 * time.Hour,
 		DevRoutesEnabled: devRoutes,
 	}
-	srv := httptest.NewServer(bootstrap.NewHandler(cfg, pool, slog.New(slog.NewJSONHandler(logs, nil))))
+	api := &budgetAPI{store: postgres.NewBudgetStore(pool), logs: logs}
+	now := func() time.Time { return time.Now().Add(time.Duration(api.ahead.Load())) }
+	srv := httptest.NewServer(bootstrap.NewHandler(cfg, pool, slog.New(slog.NewJSONHandler(logs, nil)), now))
 	t.Cleanup(srv.Close)
+	api.url = srv.URL
 
-	return &budgetAPI{url: srv.URL, store: postgres.NewBudgetStore(pool), logs: logs}
+	return api
 }
 
 // insert grava um orçamento direto pelo repositório: a criação por rota vem na task 5.0.
@@ -356,9 +371,9 @@ func TestBudgetAPI(t *testing.T) {
 	})
 
 	t.Run("RF-06 an expired budget shows EXPIRED and does not accept approval", func(t *testing.T) {
-		// Criado 49 h atrás, com validade de 48 h: equivale a adiantar o relógio.
-		b := api.insert(t, "os-expired", now.Add(-49*time.Hour))
+		b := api.insert(t, "os-expired", now)
 		path := "/v1/budgets/" + b.ID().String()
+		api.advance(t, 49*time.Hour)
 
 		read := api.call(t, http.MethodGet, path, customerToken(t, owner), "")
 		approve := api.call(t, http.MethodPost, path+"/approve", customerToken(t, owner), "")

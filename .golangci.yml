@@ -117,3 +117,5 @@ linters:
               desc: só em testes
             - pkg: github.com/testcontainers/testcontainers-go
               desc: só em testes
+            - pkg: github.com/cucumber/godog
+              desc: só em testes

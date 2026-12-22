@@ -101,7 +101,7 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	srv := httpserver.New(cfg.HTTPAddr, newHandler(cfg, pool, log))
+	srv := httpserver.New(cfg.HTTPAddr, newHandler(cfg, pool, log, clock))
 	// Sem isto, os erros internos do net/http sairiam em texto, fora do padrão JSON.
 	srv.ErrorLog = slog.NewLogLogger(log.Handler(), slog.LevelError)
 
@@ -144,12 +144,13 @@ func serve(ctx context.Context) error {
 	return nil
 }
 
-// newHandler monta a API sobre o banco: repositório, casos de uso e rotas.
-func newHandler(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler {
+// newHandler monta a API sobre o banco: repositório, casos de uso e rotas. now é o relógio
+// dos casos de uso, que os testes adiantam; o dos tokens é sempre o de verdade.
+func newHandler(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger, now func() time.Time) http.Handler {
 	readiness := service.NewReadiness(cfg.ReadinessTimeout, postgres.NewPinger(pool))
 	store := postgres.NewBudgetStore(pool)
 	// Os casos de uso não conhecem HTTP: o decorador põe o request_id nos logs deles.
-	budgets := service.NewBudgets(store, store, clock, uuid.NewV7, cfg.BudgetValidity,
+	budgets := service.NewBudgets(store, store, truncated(now), uuid.NewV7, cfg.BudgetValidity,
 		slog.New(httpapi.WithRequestID(log.Handler())))
 
 	return httpapi.NewHandler(httpapi.NewServer(readiness, budgets, budgets, budgets, log), httpapi.AuthConfig{
