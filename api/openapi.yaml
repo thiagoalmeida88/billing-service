@@ -200,6 +200,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/ContentTooLarge"
         "500":
           $ref: "#/components/responses/InternalError"
   /v1/dev/budgets:
@@ -261,6 +263,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/ContentTooLarge"
         "500":
           $ref: "#/components/responses/InternalError"
   /v1/dev/service-orders/{serviceOrderId}/cancel:
@@ -344,6 +348,9 @@ components:
           $ref: "#/components/schemas/ExternalId"
         description:
           type: string
+          minLength: 1
+          maxLength: 200
+          description: Não pode ter só espaços nem conter o caractere U+0000.
           example: Troca de óleo
         quantity:
           type: integer
@@ -503,6 +510,20 @@ components:
             status: 409
             detail: The budget expired without an answer.
             instance: /v1/budgets/01937a6e-8f2a-7c3b-9d4e-5f6a7b8c9d0e/approve
+    ContentTooLarge:
+      description: |
+        A leitura do corpo passou de 64 KiB (65536 bytes). O serviço lê até o fim do JSON e
+        ignora o que vier depois.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Request Entity Too Large
+            status: 413
+            detail: The request body must have at most 65536 bytes.
+            instance: /v1/budgets/01937a6e-8f2a-7c3b-9d4e-5f6a7b8c9d0e/reject
     Unauthorized:
       description: Token ausente, inválido ou expirado.
       headers:

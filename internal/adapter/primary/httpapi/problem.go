@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -43,9 +45,16 @@ func writeTypedProblem(w http.ResponseWriter, r *http.Request, status int, probl
 	_ = json.NewEncoder(w).Encode(problem)
 }
 
-// handleRequestError responde 400. O erro original não vai para a resposta nem para o
-// log, porque a mensagem do código gerado repete o valor enviado pelo cliente.
-func handleRequestError(w http.ResponseWriter, r *http.Request, _ error) {
+// handleRequestError responde 413 ao corpo acima do limite e 400 ao resto. O erro original
+// não vai para a resposta nem para o log, porque a mensagem do código gerado repete o valor
+// enviado pelo cliente.
+func handleRequestError(w http.ResponseWriter, r *http.Request, err error) {
+	if tooLarge, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		writeProblem(w, r, http.StatusRequestEntityTooLarge,
+			fmt.Sprintf("The request body must have at most %d bytes.", tooLarge.Limit))
+		return
+	}
+
 	writeProblem(w, r, http.StatusBadRequest, "The request body or parameters are invalid.")
 }
 

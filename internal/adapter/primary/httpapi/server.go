@@ -83,13 +83,13 @@ func NewHandler(ssi StrictServerInterface, auth AuthConfig, devRoutes bool, log 
 
 	routes := ProblemFallback(HandlerWithOptions(strict, routeOptions()))
 
-	return RequestID(AccessLog(log)(Recover(log)(Authenticate(auth)(DevRoutes(devRoutes)(routes)))))
+	return LimitBody(RequestID(AccessLog(log)(Recover(log)(Authenticate(auth)(DevRoutes(devRoutes)(routes))))))
 }
 
 // O código gerado tem três pontos de erro, divididos entre strictOptions e routeOptions.
 // O padrão de todos é texto puro com a mensagem interna, por isso os três são trocados.
 
-// strictOptions trata o corpo inválido (400) e o erro do handler (500).
+// strictOptions trata o corpo inválido (400) ou grande demais (413) e o erro do handler (500).
 func strictOptions(log *slog.Logger) StrictHTTPServerOptions {
 	return StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  handleRequestError,

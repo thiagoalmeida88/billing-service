@@ -110,7 +110,7 @@ type ServiceOrderTx interface {
 
 ### 3.2 Domínio
 
-- **`budget.New(NewParams)`** confere: IDs externos com 1 a 64 caracteres de `[A-Za-z0-9._-]`; `revision ≥ 1`; 1 a 100 itens com tipo `SERVICE` ou `PART`, descrição de 1 a 200 caracteres, quantidade de 1 a 9.999 e preço ≥ 0; total > 0, sem overflow. O erro é um `*ValidationError{Field, Reason}`, com `errors.Is(err, ErrInvalid)`. Nasce `PENDING_APPROVAL`, com `validUntil = now + validade`. **`Rehydrate`** reconstrói sem reaplicar as regras.
+- **`budget.New(NewParams)`** confere: IDs externos com 1 a 64 caracteres de `[A-Za-z0-9._-]`; `revision ≥ 1`; 1 a 100 itens com tipo `SERVICE` ou `PART`, descrição de 1 a 200 caracteres (não só espaços e sem U+0000, que o Postgres não grava), quantidade de 1 a 9.999 e preço ≥ 0; total > 0, sem overflow. O erro é um `*ValidationError{Field, Reason}`, com `errors.Is(err, ErrInvalid)`. Nasce `PENDING_APPROVAL`, com `validUntil = now + validade`. **`Rehydrate`** reconstrói sem reaplicar as regras.
 - **`Status(now)`** devolve `EXPIRED` se o estado gravado é `PENDING_APPROVAL` e `now ≥ validUntil` (RF-06). **`StoredStatus()`** devolve o estado gravado, sem a validade, para a persistência (acrescentado na task 3.0).
 - **`Approve(now) (changed bool, err error)`**: já aprovado dá `false, nil`; substituído, `ErrSuperseded`; expirado, `ErrExpired`; outro estado, `ErrInvalidTransition`.
 - **`Reject(reason, now)`**: mesmas regras, idempotente com o mesmo motivo. Motivos: `PRICE_TOO_HIGH`, `NOT_NOW`, `ELSEWHERE`, `OTHER`.
@@ -138,8 +138,8 @@ O sqlc lê o esquema das migrações e as consultas de `db/queries/budgets.sql`,
 | `GET /v1/budgets/{budgetId}` | 200 `Budget` · 400 · 403 · 404 |
 | `GET /v1/budgets?serviceOrderId=` | 200 `Budget` (revisão atual) · 400 · 403 · 404 |
 | `POST /v1/budgets/{budgetId}/approve` | 200 `Budget` · 403 · 404 · 409 |
-| `POST /v1/budgets/{budgetId}/reject`, corpo `{reason}` | 200 · 400 · 403 · 404 · 409 |
-| `POST /v1/dev/budgets`, corpo `{serviceOrderId, customerId, revision, items[]}` | 201 (criado) · 200 (revisão ignorada, devolve a atual) · 400 · 403 · 409 |
+| `POST /v1/budgets/{budgetId}/reject`, corpo `{reason}` | 200 · 400 · 403 · 404 · 409 · 413 |
+| `POST /v1/dev/budgets`, corpo `{serviceOrderId, customerId, revision, items[]}` | 201 (criado) · 200 (revisão ignorada, devolve a atual) · 400 · 403 · 409 · 413 |
 | `POST /v1/dev/service-orders/{serviceOrderId}/cancel` | 204 · 403 |
 
 `Budget`: `id`, `serviceOrderId`, `revision`, `status` (de `Status(now)`), `current`, `items[]`, `totalCents`, `validUntil`, `createdAt` e, se houver, `approvedAt`, `rejectedAt`, `rejectionReason`, `canceledAt`. Sem `customerId`. `reason` e `type` são `enum`; toda rota tem exemplos, inclusive de erro.
@@ -161,7 +161,8 @@ O sqlc lê o esquema das migrações e as consultas de `db/queries/budgets.sql`,
 | `budget.ErrNotFound` | 404 |
 | `port.ErrForbidden` | 403 |
 | `ErrExpired`, `ErrSuperseded`, `ErrInvalidTransition`, `ErrAlreadyApproved`, `ErrServiceOrderCanceled` e `ErrConflict` | 409, com `type` próprio (`/problems/budget-expired` etc.) e `detail` fixo |
-| Rota de dev desligada | 404, só depois do `Authenticate`: sem token, continua 401, como na 001 |
+| Leitura do corpo acima de 64 KiB (vai até o fim do JSON; o que vem depois é ignorado) | 413, no middleware `LimitBody`, o mais externo (acrescentado na revisão final) |
+| Rota de dev desligada | 404, só depois do `Authenticate`: sem token, continua 401, como na 001. Compara o caminho decodificado, como o `ServeMux` |
 | Outro erro | 500 genérico; o erro vai para o log |
 
 A tradução fica em `budgetProblem(err)`, no `httpapi`.
@@ -177,7 +178,7 @@ A tradução fica em `budgetProblem(err)`, no `httpapi`.
 | Unitário | `money`: soma, multiplicação, overflow | RNF-01, RN-04 |
 | Unitário | `budget`: validação, total, borda das 48 h, transições, idempotência, substituição | RF-01, RF-02, RF-04 a RF-07, RN-01 a RN-03 |
 | Unitário | `service.Budgets` com fakes: autorização, revisão ignorada, OS cancelada, retry | RF-01 a RF-07 |
-| Unitário | `httpapi`: conversão `Identity` → `Actor`, mapa de erros, `DevRoutes` desligado e ligado | RF-08, RNF-03 |
+| Unitário | `httpapi`: conversão `Identity` → `Actor`, mapa de erros, `DevRoutes` desligado (inclusive com caminho codificado) e ligado, limite do corpo | RF-08, RNF-03 |
 | Unitário | `config`: `BUDGET_VALIDITY` fora do limite; `DEV_ROUTES_ENABLED` inválido | RF-06, RF-08 |
 | Integração | `BudgetStore`: CRUD, lock otimista, `23505` → `ErrConflict`, índice parcial | RF-02, RN-03 |
 | Integração | `Approve` × `Reject` simultâneos: exatamente um 200 e um 409 | RNF-02 |
@@ -218,8 +219,8 @@ Conferido em 18/12/2026: versões no proxy de módulos, API do godog no `go doc`
 
 ## 9. Arquivos
 
-- **Criados:** `internal/domain/{money,budget}/`, `internal/service/budgets.go`, `internal/adapter/secondary/postgres/{budget_store.go,sqlcgen/}`, `internal/adapter/primary/httpapi/{budgets.go,dev.go,devroutes.go,budget_problem.go}`, `db/migrations/000002_budgets.{up,down}.sql`, `db/queries/budgets.sql`, `sqlc.yaml`, `tools/go.{mod,sum}`, `test/bdd/{bdd_integration_test.go,features/orcamento.feature}` e os `_test.go`.
-- **Alterados:** `internal/port/{incoming,outgoing}.go`, `config.go`, `bootstrap/run.go` (montagem e `seed`), `httpapi/server.go`, `api/openapi.yaml` (e o `api.gen.go`), `Makefile` (sqlc no `generate` e no `generate-check`, `seed`, `sqlcgen` no `COVER_EXCLUDE`), `compose.yaml` (`DEV_ROUTES_ENABLED`, serviço `seed` no profile `seed`), `.golangci.yml` (godog em `test-libraries`), `sonar-project.properties`, `go.mod`, `CLAUDE.md`, `README.md`, `docs/contexto/README.md` (D5 e D20).
+- **Criados:** `internal/domain/{money,budget}/`, `internal/service/budgets.go`, `internal/adapter/secondary/postgres/{budget_store.go,sqlcgen/}`, `internal/adapter/primary/httpapi/{budgets.go,dev.go,devroutes.go,bodylimit.go,budget_problem.go}`, `db/migrations/000002_budgets.{up,down}.sql`, `db/queries/budgets.sql`, `sqlc.yaml`, `tools/go.{mod,sum}`, `test/bdd/{bdd_integration_test.go,features/orcamento.feature}` e os `_test.go`.
+- **Alterados:** `internal/port/{incoming,outgoing}.go`, `config.go`, `bootstrap/run.go` (montagem e `seed`), `httpapi/server.go`, `httpapi/problem.go`, `api/openapi.yaml` (e o `api.gen.go`), `Makefile` (sqlc no `generate` e no `generate-check`, `seed`, `sqlcgen` no `COVER_EXCLUDE`), `compose.yaml` (`DEV_ROUTES_ENABLED`, serviço `seed` no profile `seed`), `.golangci.yml` (godog em `test-libraries`), `sonar-project.properties`, `go.mod`, `CLAUDE.md`, `README.md`, `docs/contexto/README.md` (D5 e D20).
 
 </requirements>
 

@@ -17,8 +17,9 @@ func DevRoutes(enabled bool) func(http.Handler) http.Handler {
 		}
 
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// EscapedPath, como no Authenticate: é o caminho que o mux vai comparar.
-			if path := r.URL.EscapedPath(); path == strings.TrimSuffix(devPrefix, "/") || strings.HasPrefix(path, devPrefix) {
+			// Path, e não EscapedPath: o mux decodifica cada segmento antes de escolher a rota,
+			// e "/v1/%64ev/budgets" chegaria ao handler.
+			if path := r.URL.Path; path == strings.TrimSuffix(devPrefix, "/") || strings.HasPrefix(path, devPrefix) {
 				writeProblem(w, r, http.StatusNotFound, "")
 				return
 			}

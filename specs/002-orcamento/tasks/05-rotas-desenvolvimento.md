@@ -86,7 +86,7 @@ Ao fim desta task, quem desenvolve consegue criar orçamentos e cancelar OS pela
   - **No cancelamento:**
     - 400 para ID de OS malformado, porque o `service.Cancel` valida o ID com `CheckServiceOrderID` e a `api.md` pede 400;
     - 409 `/problems/budget-conflict`, quando o `service.Cancel` desiste depois de três conflitos seguidos (`maxCancelAttempts`).
-- **Ordem dos middlewares.** O `DevRoutes` fica depois do `Authenticate`: sem token, a resposta é 401 como em qualquer rota. A comparação usa o `EscapedPath` e cobre `/v1/dev` e `/v1/dev/...`, sem pegar `/v1/devices`.
+- **Ordem dos middlewares.** O `DevRoutes` fica depois do `Authenticate`: sem token, a resposta é 401 como em qualquer rota. A comparação usa o caminho decodificado (`URL.Path`; ver "Correções da revisão final") e cobre `/v1/dev` e `/v1/dev/...`, sem pegar `/v1/devices`.
 - **Papéis.** Atendente e administrador, conferidos por um `switch` no `requireDevRole`. É acesso à ferramenta, e não regra do orçamento. Sem identidade, a resposta é 500, como na task 4.0.
 - **`NewHandler`** passou a receber `devRoutes bool`, e o `NewServer`, a porta `ServiceOrderEvents`.
 - **Corrida criar × cancelar.** O teste de integração roda as duas requisições juntas em 5 OS, com largada por canal. Aceita só dois desfechos:
@@ -94,5 +94,13 @@ Ao fim desta task, quem desenvolve consegue criar orçamentos e cancelar OS pela
   - 409 e o orçamento não existe.
 - **Aviso `dev_routes_enabled`.** É testado com o `captureStdout`, que troca o `os.Stdout` por um pipe. Os testes do `bootstrap` já não usam `t.Parallel`, porque mexem no ambiente. O `startRun` passou a limpar o `DEV_ROUTES_ENABLED` herdado do shell, para o caso "configuração padrão" não virar falso verde.
 - **`make check`** depois das correções da revisão: passou (exit 0), com 573 testes, cobertura de 97,7%, 0 issues de lint e nenhuma vulnerabilidade.
+
+### Correções da revisão final (2026-12-24)
+
+A revisão da spec inteira ([reviews/final.md](../reviews/final.md)) reprovou a primeira versão. Corrigido:
+
+- **Contorno do `DevRoutes`.** A comparação com o `EscapedPath` deixava passar `/v1/%64ev/budgets`, porque o `ServeMux` decodifica cada segmento. O teste `TestDevRoutesDisabledWithEncodedPath` reproduziu a falha (201 com as rotas desligadas) antes da correção.
+- **Limite do corpo**, pendência da spec 001: 64 KiB, com 413 em problem+json (`LimitBody`, `TestBodyLimit`). Um corpo dentro das regras de item ainda pode passar do limite em casos extremos, como 100 descrições de 200 emojis (96 KB) ou de 200 letras acentuadas escritas como `\uXXXX` (137 KB); ele recebe 413.
+- **Contrato e TechSpec** com as regras da descrição e o 413.
 
 </notes>

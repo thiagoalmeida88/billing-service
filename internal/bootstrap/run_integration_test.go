@@ -197,7 +197,8 @@ func newBudgetAPI(t *testing.T, devRoutes bool) *budgetAPI {
 	return api
 }
 
-// insert grava um orçamento direto pelo repositório: a criação por rota vem na task 5.0.
+// insert grava um orçamento direto pelo repositório, para o teste escolher a data de criação:
+// a rota de dev usa sempre o relógio do serviço.
 func (api *budgetAPI) insert(t *testing.T, serviceOrderID string, created time.Time) *budget.Budget {
 	t.Helper()
 

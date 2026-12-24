@@ -121,7 +121,9 @@ type Budget struct {
 
 // BudgetItem defines model for BudgetItem.
 type BudgetItem struct {
-	// Description Example: Troca de óleo
+	// Description Não pode ter só espaços nem conter o caractere U+0000.
+	//
+	// Example: Troca de óleo
 	Description string `json:"description"`
 
 	// Quantity Example: 1
@@ -218,6 +220,9 @@ type BadRequest = Problem
 
 // Conflict Erro no formato da RFC 9457.
 type Conflict = Problem
+
+// ContentTooLarge Erro no formato da RFC 9457.
+type ContentTooLarge = Problem
 
 // Forbidden Erro no formato da RFC 9457.
 type Forbidden = Problem
@@ -597,6 +602,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 type BadRequestApplicationProblemPlusJSONResponse Problem
 
 type ConflictApplicationProblemPlusJSONResponse Problem
+
+type ContentTooLargeApplicationProblemPlusJSONResponse Problem
 
 type ForbiddenApplicationProblemPlusJSONResponse Problem
 
@@ -1076,6 +1083,22 @@ func (response RejectBudget409ApplicationProblemPlusJSONResponse) VisitRejectBud
 	return err
 }
 
+type RejectBudget413ApplicationProblemPlusJSONResponse struct {
+	ContentTooLargeApplicationProblemPlusJSONResponse
+}
+
+func (response RejectBudget413ApplicationProblemPlusJSONResponse) VisitRejectBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ContentTooLargeApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RejectBudget500ApplicationProblemPlusJSONResponse struct {
 	InternalErrorApplicationProblemPlusJSONResponse
 }
@@ -1213,6 +1236,22 @@ func (response CreateDevBudget409ApplicationProblemPlusJSONResponse) VisitCreate
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateDevBudget413ApplicationProblemPlusJSONResponse struct {
+	ContentTooLargeApplicationProblemPlusJSONResponse
+}
+
+func (response CreateDevBudget413ApplicationProblemPlusJSONResponse) VisitCreateDevBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ContentTooLargeApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
 	_, err := buf.WriteTo(w)
 	return err
 }
