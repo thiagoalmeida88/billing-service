@@ -4,18 +4,22 @@ COVER_PROFILE := coverage.out
 COVER_RAW := coverage.raw.out
 COVER_MIN := 80
 # Fora da cobertura: código gerado, o main e a montagem de dependências (RNF-02).
-COVER_EXCLUDE := \.gen\.go:|/cmd/|/internal/bootstrap/
+COVER_EXCLUDE := \.gen\.go:|/sqlcgen/|/cmd/|/internal/bootstrap/
 
 API_SPEC := api/openapi.yaml
 API_CONFIG := api/oapi-codegen.yaml
 API_GEN := internal/adapter/primary/httpapi/api.gen.go
+
+# O sqlc fica num go.mod à parte, para as dependências dele não entrarem no do serviço.
+SQLC := go tool -modfile=tools/go.mod sqlc
+SQLC_GEN := internal/adapter/secondary/postgres/sqlcgen
 
 IMAGE := billing-service:local
 IMAGE_MAX_BYTES := 52428800
 # Projeto e porta próprios, para o smoke não mexer no ambiente de quem está desenvolvendo.
 SMOKE_COMPOSE := API_PORT=0 docker compose --project-name billing-smoke
 
-.PHONY: check run docker-build smoke migrate-up migrate-down generate generate-check fmt-check vet lint test test-integration cover vuln
+.PHONY: check run seed docker-build smoke migrate-up migrate-down generate generate-check fmt-check vet lint test test-integration cover vuln
 
 ## check: definição de pronto; o CI roda este mesmo alvo
 check:
@@ -31,6 +35,10 @@ check:
 ## run: sobe o Postgres, aplica as migrações e sobe a API no Docker
 run:
 	docker compose up --build
+
+## seed: carrega no ambiente do make run um orçamento em cada estado; rodar de novo não duplica
+seed:
+	docker compose --profile seed run --rm seed
 
 ## docker-build: gera a imagem do serviço
 docker-build:
@@ -70,17 +78,21 @@ migrate-up:
 migrate-down:
 	go run ./cmd/billing-api migrate down
 
-## generate: gera o código HTTP a partir do contrato OpenAPI
+## generate: gera o código HTTP do contrato OpenAPI e o das consultas SQL
 generate:
 	go tool oapi-codegen -config $(API_CONFIG) $(API_SPEC)
+	@# Apaga antes, para não sobrar arquivo de uma consulta que deixou de existir.
+	rm -f $(SQLC_GEN)/*.go
+	$(SQLC) generate
 
 ## generate-check: gera de novo e falha se o código gerado mudar
 # Compara a soma do arquivo, e não o git, para valer também antes do commit.
 generate-check:
-	@before=$$(cksum $(API_GEN)); \
+	@before=$$(cksum $(API_GEN) $(SQLC_GEN)/*.go); \
 	go tool oapi-codegen -config $(API_CONFIG) $(API_SPEC) || exit 1; \
-	if [ "$$before" != "$$(cksum $(API_GEN))" ]; then \
-		echo "$(API_GEN) não correspondia ao contrato e foi gerado de novo: confira a mudança"; exit 1; fi
+	rm -f $(SQLC_GEN)/*.go; $(SQLC) generate || exit 1; \
+	if [ "$$before" != "$$(cksum $(API_GEN) $(SQLC_GEN)/*.go)" ]; then \
+		echo "O código gerado não correspondia ao contrato ou às consultas e foi gerado de novo: confira a mudança"; exit 1; fi
 
 ## fmt-check: falha se algum arquivo Go não estiver formatado
 fmt-check:

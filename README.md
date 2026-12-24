@@ -2,7 +2,7 @@
 
 Microsserviço de **orçamento e pagamento** de uma oficina mecânica. Faz parte do Tech Challenge da Fase 4 da FIAP (16SOAT), junto com outros dois serviços: OS Service e Execução.
 
-> **Situação atual:** a fundação técnica está implementada ([spec 001](specs/001-fundacao-billing/prd.md), [tasks](specs/001-fundacao-billing/tasks.md)). O serviço já sobe, mas ainda **não tem regra de negócio**: orçamento e pagamento começam na spec 002.
+> **Situação atual:** estão implementados a fundação técnica ([spec 001](specs/001-fundacao-billing/prd.md)) e o ciclo de vida do orçamento por REST ([spec 002](specs/002-orcamento/prd.md)): criar, revisar, consultar, aprovar, recusar, expirar e cancelar. **Ainda não há eventos nem pagamento.** Até os eventos chegarem, a criação e o cancelamento são feitos por [rotas de desenvolvimento](#testar-o-orçamento-à-mão).
 
 ## O que o serviço faz
 
@@ -62,6 +62,9 @@ Arquitetura hexagonal, sem framework. As regras de negócio não conhecem HTTP, 
 | `internal/platform/` | Configuração, log, servidor HTTP e conexão com o banco |
 | `internal/bootstrap/` | Montagem das dependências |
 | `api/openapi.yaml` | Contrato REST, a fonte da verdade da API |
+| `db/` | Migrações e consultas do sqlc |
+| `test/bdd/` | Cenários de aceite em Gherkin |
+| `tools/` | `go.mod` à parte com o sqlc, para as dependências dele não entrarem no do serviço |
 
 Essas pastas surgem conforme as tasks são implementadas.
 
@@ -76,7 +79,7 @@ Essas pastas surgem conforme as tasks são implementadas.
 | Qualidade | golangci-lint, govulncheck e SonarCloud, com cobertura mínima de 80% |
 | Entrega | Docker, Kubernetes e GitHub Actions |
 
-As versões e o motivo de cada dependência da fundação estão na [TechSpec da spec 001](specs/001-fundacao-billing/techspec.md).
+As versões e o motivo de cada dependência estão nas TechSpecs das specs [001](specs/001-fundacao-billing/techspec.md) e [002](specs/002-orcamento/techspec.md).
 
 ## Como rodar
 
@@ -92,7 +95,7 @@ As versões e o motivo de cada dependência da fundação estão na [TechSpec da
 
 Não há valor de exemplo de propósito. Para gerar um aleatório, use `openssl rand -hex 32`. No `.env`, um valor com caracteres especiais precisa ficar entre aspas simples.
 
-As duas primeiras são exigidas por `make run`, por `make smoke` e por todo comando `docker compose`. Com `export`, valem só naquele terminal; com o `.env`, em qualquer um.
+As duas primeiras são exigidas por `make run`, `make seed`, `make smoke` e todo comando `docker compose`. Com `export`, valem só naquele terminal; com o `.env`, em qualquer um.
 
 **2. Suba o ambiente:**
 
@@ -117,8 +120,81 @@ A resposta é `200` com `{"status":"ok"}`. Fora `/v1/health` e `/v1/ready`, toda
 | Comando | Para quê |
 |---|---|
 | `make check` | Tudo o que o código precisa passar (precisa do Docker) |
+| `make seed` | Com o `make run` no ar, carrega orçamentos de exemplo |
+| `make generate` | Gera o código do contrato OpenAPI e o das consultas SQL |
+| `go test -tags integration -v ./test/bdd/` | Roda só os cenários BDD |
 | `make smoke` | Confere a imagem e o ambiente do zero, sem mexer no que o `make run` criou |
 | `docker compose run --rm migrate migrate down` | Desfaz a última migração do banco local |
+
+## Orçamento
+
+Cada revisão da OS é um orçamento, com ID próprio. Ele nasce aguardando aprovação e termina aprovado, recusado, expirado (48 h sem resposta) ou cancelado. Só o cliente dono aprova ou recusa. Uma revisão maior substitui a anterior, menos quando a anterior já foi aprovada.
+
+| Rota | Quem chama |
+|---|---|
+| `GET /v1/budgets/{budgetId}` e `GET /v1/budgets?serviceOrderId=` | Cliente dono, atendente ou administrador |
+| `POST /v1/budgets/{budgetId}/approve` e `.../reject` | Cliente dono |
+| `POST /v1/dev/budgets` | Atendente ou administrador, só em desenvolvimento |
+| `POST /v1/dev/service-orders/{serviceOrderId}/cancel` | Atendente ou administrador, só em desenvolvimento |
+
+Os corpos, os erros e os exemplos estão no [contrato OpenAPI](api/openapi.yaml).
+
+| Variável do serviço | Padrão | Para quê |
+|---|---|---|
+| `BUDGET_VALIDITY` | `48h` | Validade de cada revisão, entre `1m` e `168h`. O `compose.yaml` não a repassa: o ambiente local usa o padrão |
+| `DEV_ROUTES_ENABLED` | `false` | Liga as rotas `/v1/dev/*`. **Nunca em produção** |
+
+### Testar o orçamento à mão
+
+Com o ambiente no ar (`make run`), em outro terminal:
+
+```bash
+make seed
+```
+
+Os exemplos são do cliente `seed-customer-1`. Rodar de novo não duplica nada.
+
+| OS | Estado |
+|---|---|
+| `seed-os-pending` | Aguardando aprovação |
+| `seed-os-approved` | Aprovado |
+| `seed-os-rejected` | Recusado |
+| `seed-os-expired` | Expirado |
+| `seed-os-canceled` | Cancelado |
+| `seed-os-revised` | Revisão 1 recusada e revisão 2 aguardando aprovação |
+
+Depois de 48 h, os que aguardavam aprovação aparecem expirados, e o seed não os renova. Para recomeçar, apague o banco com `docker compose down --volumes` e repita `make run` e `make seed`.
+
+As rotas exigem um JWT. Para gerar tokens locais, com o `JWT_SECRET` exportado no shell, use a função `token`. Ela recebe as claims além de `iss` e `exp`, e o token vale 1 hora:
+
+```bash
+b64() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+token() {
+  local header payload signature
+  header=$(printf '{"alg":"HS256","typ":"JWT"}' | b64)
+  payload=$(printf '{"iss":"techchallenge-app","exp":%d,%s}' "$(($(date +%s) + 3600))" "$1" | b64)
+  signature=$(printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -hmac "$JWT_SECRET" -binary | b64)
+  printf '%s.%s.%s' "$header" "$payload" "$signature"
+}
+CUSTOMER=$(token '"sub":"seed-customer-1","type":"customer"')
+ATTENDANT=$(token '"sub":"local-attendant","role":"ATTENDANT"')
+
+curl "localhost:8080/v1/budgets?serviceOrderId=seed-os-pending" -H "Authorization: Bearer $CUSTOMER"
+```
+
+Para criar e cancelar orçamentos, suba o ambiente com `DEV_ROUTES_ENABLED=true make run`:
+
+```bash
+curl -X POST localhost:8080/v1/dev/budgets -H "Authorization: Bearer $ATTENDANT" \
+  -H 'Content-Type: application/json' \
+  -d '{"serviceOrderId":"os-1","customerId":"seed-customer-1","revision":1,"items":[{"type":"SERVICE","referenceId":"svc-1","description":"Troca de óleo","quantity":1,"unitPriceCents":15000}]}'
+
+curl -X POST localhost:8080/v1/dev/service-orders/os-1/cancel -H "Authorization: Bearer $ATTENDANT"
+```
+
+## Testes de aceite (BDD)
+
+Os critérios de aceite de consulta, aprovação, recusa, expiração e nova revisão (RF-02 a RF-06) estão em [cenários Gherkin em português](test/bdd/features/orcamento.feature), executados com o godog contra a API real e um Postgres de verdade. Os passos só usam HTTP, e o relógio é adiantado no teste para vencer um orçamento. Eles rodam no `make check`.
 
 ## Qualidade
 

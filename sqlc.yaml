@@ -1,0 +1,36 @@
+version: "2"
+sql:
+  - engine: postgresql
+    # O sqlc lê os arquivos .up.sql do golang-migrate e ignora os .down.sql.
+    schema: db/migrations
+    queries: db/queries
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/adapter/secondary/postgres/sqlcgen
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        # Sempre uma struct de parâmetros: com muitos campos, a ordem posicional confunde.
+        query_parameter_limit: 0
+        overrides:
+          # O UUID é o da biblioteca padrão (Go 1.27), o mesmo do domínio.
+          - db_type: uuid
+            go_type:
+              import: uuid
+              type: UUID
+          - db_type: uuid
+            nullable: true
+            go_type:
+              import: uuid
+              type: UUID
+              pointer: true
+          - db_type: timestamptz
+            go_type:
+              import: time
+              type: Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              import: time
+              type: Time
+              pointer: true

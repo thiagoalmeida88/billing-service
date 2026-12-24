@@ -32,6 +32,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # O sqlc fica num go.mod à parte; sem isso, as dependências dele não entram no cache.
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
       - name: Instalar o golangci-lint
         env:
           GOLANGCI_LINT_VERSION: v2.16.0

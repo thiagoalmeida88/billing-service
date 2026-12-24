@@ -14,14 +14,23 @@ const statusOK = "ok"
 // Server responde às rotas do contrato em api/openapi.yaml.
 type Server struct {
 	readiness port.ReadinessChecker
+	budgets   port.BudgetQueries
+	decisions port.BudgetDecisions
+	events    port.ServiceOrderEvents
 	log       *slog.Logger
 }
 
 var _ StrictServerInterface = (*Server)(nil)
 
 // NewServer cria o Server.
-func NewServer(readiness port.ReadinessChecker, log *slog.Logger) *Server {
-	return &Server{readiness: readiness, log: log}
+func NewServer(
+	readiness port.ReadinessChecker,
+	budgets port.BudgetQueries,
+	decisions port.BudgetDecisions,
+	events port.ServiceOrderEvents,
+	log *slog.Logger,
+) *Server {
+	return &Server{readiness: readiness, budgets: budgets, decisions: decisions, events: events, log: log}
 }
 
 // GetHealth é a liveness probe: não consulta nenhuma dependência, para que uma falha
@@ -67,19 +76,20 @@ func (s *Server) logNotReady(ctx context.Context, err error) {
 }
 
 // NewHandler monta as rotas do contrato sobre ssi, com todos os erros em problem+json, e
-// as envolve nos middlewares. O primeiro da cadeia é o mais externo.
-func NewHandler(ssi StrictServerInterface, auth AuthConfig, log *slog.Logger) http.Handler {
+// as envolve nos middlewares. O primeiro da cadeia é o mais externo. devRoutes liga as
+// rotas /v1/dev/*.
+func NewHandler(ssi StrictServerInterface, auth AuthConfig, devRoutes bool, log *slog.Logger) http.Handler {
 	strict := NewStrictHandlerWithOptions(ssi, nil, strictOptions(log))
 
 	routes := ProblemFallback(HandlerWithOptions(strict, routeOptions()))
 
-	return RequestID(AccessLog(log)(Recover(log)(Authenticate(auth)(routes))))
+	return LimitBody(RequestID(AccessLog(log)(Recover(log)(Authenticate(auth)(DevRoutes(devRoutes)(routes))))))
 }
 
 // O código gerado tem três pontos de erro, divididos entre strictOptions e routeOptions.
 // O padrão de todos é texto puro com a mensagem interna, por isso os três são trocados.
 
-// strictOptions trata o corpo inválido (400) e o erro do handler (500).
+// strictOptions trata o corpo inválido (400) ou grande demais (413) e o erro do handler (500).
 func strictOptions(log *slog.Logger) StrictHTTPServerOptions {
 	return StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  handleRequestError,

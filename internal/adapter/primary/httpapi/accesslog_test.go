@@ -120,7 +120,7 @@ func TestNewHandlerAccessLog(t *testing.T) {
 				req.Header.Set("Authorization", bearer(t, customerClaims()))
 			}
 
-			httpapi.NewHandler(newServer(), testAuth(), log).ServeHTTP(rec, req)
+			httpapi.NewHandler(newServer(), testAuth(), false, log).ServeHTTP(rec, req)
 
 			assert.Equal(t, "abc-123", rec.Result().Header.Get("X-Request-Id"))
 
@@ -148,7 +148,7 @@ func TestNewHandlerAccessLog(t *testing.T) {
 
 		log, logs := jsonLogger()
 
-		serve(t, httpapi.NewHandler(newServer(), testAuth(), log), "eyJhbGciOiJIUzI1NiJ9.secret", "/v1/health")
+		serve(t, httpapi.NewHandler(newServer(), testAuth(), false, log), "eyJhbGciOiJIUzI1NiJ9.secret", "/v1/health")
 
 		lines := entries(t, logs, "http_request")
 		require.Len(t, lines, 1)
@@ -181,7 +181,7 @@ func TestNewHandlerLogPrivacy(t *testing.T) {
 			req.Header.Set("Authorization", "Bearer secret-token")
 			req.Header.Set("X-Custom", "secret-header")
 
-			httpapi.NewHandler(tc.server, testAuth(), log).ServeHTTP(httptest.NewRecorder(), req)
+			httpapi.NewHandler(tc.server, testAuth(), false, log).ServeHTTP(httptest.NewRecorder(), req)
 
 			require.Len(t, entries(t, logs, tc.wantMsg), 1)
 			assert.NotContains(t, logs.String(), "secret")

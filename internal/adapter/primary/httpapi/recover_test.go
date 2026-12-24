@@ -30,7 +30,7 @@ func TestRecover(t *testing.T) {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/health", http.NoBody)
 		req.Header.Set("X-Request-Id", "abc-123")
 
-		httpapi.NewHandler(panickingServer{}, testAuth(), log).ServeHTTP(rec, req)
+		httpapi.NewHandler(panickingServer{}, testAuth(), false, log).ServeHTTP(rec, req)
 
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
 		assert.Equal(t, "application/problem+json", rec.Result().Header.Get("Content-Type"))

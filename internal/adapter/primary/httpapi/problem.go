@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -24,7 +26,13 @@ func newProblem(status int, instance string) Problem {
 // writeProblem responde com um erro no formato da RFC 9457. O detail vai para quem
 // chamou: nunca deve trazer mensagem interna. Vazio, ele é omitido.
 func writeProblem(w http.ResponseWriter, r *http.Request, status int, detail string) {
+	writeTypedProblem(w, r, status, problemTypeBlank, detail)
+}
+
+// writeTypedProblem é o writeProblem com um tipo próprio no lugar de about:blank.
+func writeTypedProblem(w http.ResponseWriter, r *http.Request, status int, problemType, detail string) {
 	problem := newProblem(status, r.URL.EscapedPath())
+	problem.Type = problemType
 	if detail != "" {
 		problem.Detail = &detail
 	}
@@ -37,15 +45,28 @@ func writeProblem(w http.ResponseWriter, r *http.Request, status int, detail str
 	_ = json.NewEncoder(w).Encode(problem)
 }
 
-// handleRequestError responde 400. O erro original não vai para a resposta nem para o
-// log, porque a mensagem do código gerado repete o valor enviado pelo cliente.
-func handleRequestError(w http.ResponseWriter, r *http.Request, _ error) {
+// handleRequestError responde 413 ao corpo acima do limite e 400 ao resto. O erro original
+// não vai para a resposta nem para o log, porque a mensagem do código gerado repete o valor
+// enviado pelo cliente.
+func handleRequestError(w http.ResponseWriter, r *http.Request, err error) {
+	if tooLarge, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		writeProblem(w, r, http.StatusRequestEntityTooLarge,
+			fmt.Sprintf("The request body must have at most %d bytes.", tooLarge.Limit))
+		return
+	}
+
 	writeProblem(w, r, http.StatusBadRequest, "The request body or parameters are invalid.")
 }
 
-// handleResponseError responde 500 com corpo genérico e deixa o erro só no log.
+// handleResponseError converte o erro do handler. Um erro conhecido do orçamento vira 4xx
+// (budgetProblem), sem log; qualquer outro responde 500 com corpo genérico e fica só no log.
 func handleResponseError(log *slog.Logger) func(http.ResponseWriter, *http.Request, error) {
 	return func(w http.ResponseWriter, r *http.Request, err error) {
+		if f, ok := budgetProblem(err); ok {
+			writeTypedProblem(w, r, f.status, f.problemType, f.detail)
+			return
+		}
+
 		log.ErrorContext(r.Context(), "request_failed",
 			slog.String("request_id", requestIDFrom(r.Context())),
 			slog.String("method", logMethod(r)),

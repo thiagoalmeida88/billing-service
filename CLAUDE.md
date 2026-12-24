@@ -7,7 +7,7 @@ Microsserviço de **orçamento e pagamento** da oficina mecânica (FIAP, Tech Ch
 
 ## Stack
 
-Go · arquitetura hexagonal sem framework · `net/http` + oapi-codegen (OpenAPI primeiro) · PostgreSQL com pgx, sqlc e golang-migrate · slog · testify + testcontainers · golangci-lint com `depguard`.
+Go · arquitetura hexagonal sem framework · `net/http` + oapi-codegen (OpenAPI primeiro) · PostgreSQL com pgx, sqlc e golang-migrate · slog · testify + testcontainers · godog (BDD) · golangci-lint com `depguard`.
 
 ## Mapa do repositório
 
@@ -22,7 +22,9 @@ Go · arquitetura hexagonal sem framework · `net/http` + oapi-codegen (OpenAPI 
 | `internal/platform/` | Transversal: config, log, servidor HTTP, conexão com o banco |
 | `internal/bootstrap/` | Monta tudo (injeção por construtor, sem container) |
 | `api/openapi.yaml` | Contrato REST: a fonte da verdade |
-| `db/` | Migrações, consultas do sqlc e seed de desenvolvimento |
+| `db/` | Migrações e consultas do sqlc |
+| `test/bdd/` | Cenários Gherkin em português (godog), contra a API real |
+| `tools/` | `go.mod` à parte com o sqlc, para as dependências dele não entrarem no do serviço |
 | `specs/NNN-<slug>/` | Artefatos do fluxo SDD: PRD, TechSpec, tasks, revisões e QA |
 | `docs/contexto/` | Decisões do grupo copiadas do planejamento (ver o README da pasta) |
 | `.claude/` | Regras, skills, revisor e configurações do Claude Code |
@@ -48,20 +50,28 @@ Os alvos do Makefile são criados na task 1.0 da spec `001`:
 
 | Alvo | Para quê |
 |---|---|
-| `make generate` | Gera o código do oapi-codegen (o sqlc entra na spec 002) |
+| `make generate` | Gera o código do oapi-codegen e o do sqlc (`go tool -modfile=tools/go.mod sqlc`) |
 | `make lint` | `golangci-lint` |
 | `make test` | Testes unitários |
-| `make test-integration` | Testes de integração (precisa do Docker) |
+| `make test-integration` | Testes de integração e cenários BDD (precisa do Docker) |
 | `make cover` | Relatório de cobertura |
 | `make run` | Sobe o Postgres, aplica as migrações e sobe a API no Docker |
+| `make seed` | Com o `make run` no ar, carrega um orçamento em cada estado |
 | `make smoke` | Sobe o mesmo ambiente à parte, confere `/v1/ready`, o tamanho e o usuário da imagem, e derruba tudo |
 | `make docker-build` | Gera a imagem do serviço |
 | `make migrate-up` | Aplica as versões pendentes do esquema no banco da `DATABASE_URL` |
 | `make migrate-down` | Desfaz a última versão do esquema |
 
-`make run` e `make smoke` exigem duas variáveis, no shell ou num `.env` local: `POSTGRES_PASSWORD` e `JWT_SECRET`. O `.env` é de cada desenvolvedor: não ler nem criar.
+`make run`, `make seed` e `make smoke` exigem duas variáveis, no shell ou num `.env` local: `POSTGRES_PASSWORD` e `JWT_SECRET`. O `.env` é de cada desenvolvedor: não ler nem criar.
 
-O `make seed`, que carrega o orçamento de exemplo, entra na spec 002.
+Só o BDD: `go test -tags integration -v ./test/bdd/`.
+
+Variáveis do orçamento:
+
+| Variável | Padrão | Para quê |
+|---|---|---|
+| `BUDGET_VALIDITY` | `48h` | Validade de cada revisão, entre `1m` e `168h`. O `compose.yaml` não a repassa |
+| `DEV_ROUTES_ENABLED` | `false` | Liga as rotas `/v1/dev/*`, que criam orçamento e cancelam a OS no lugar dos eventos. **Nunca em produção** |
 
 ## Contexto do projeto
 

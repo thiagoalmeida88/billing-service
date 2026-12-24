@@ -2,6 +2,7 @@ package bootstrap_test
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -55,6 +56,9 @@ func startRun(t *testing.T, env map[string]string) (addr string, stop context.Ca
 	t.Setenv("LOG_LEVEL", "info")
 	t.Setenv("READINESS_TIMEOUT", "500ms")
 	t.Setenv("SHUTDOWN_TIMEOUT", "5s")
+	// Sem herdar do shell: o padrão das rotas de dev é desligado (RF-08).
+	t.Setenv("DEV_ROUTES_ENABLED", "")
+	require.NoError(t, os.Unsetenv("DEV_ROUTES_ENABLED"))
 	for name, value := range env {
 		t.Setenv(name, value)
 	}
@@ -197,12 +201,42 @@ func TestRunUsage(t *testing.T) {
 		"RF-07 two words in one argument":         {"migrate up"},
 		"RF-07 empty argument":                    {""},
 		"RF-07 unknown command":                   {"server"},
+		"RF-08 seed with an unexpected argument":  {"seed", "extra"},
+		"RF-08 seed in uppercase":                 {"SEED"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := bootstrap.Run(t.Context(), args)
 
 			require.ErrorIs(t, err, bootstrap.ErrUsage)
 			assert.ErrorContains(t, err, "migrate up")
+			assert.ErrorContains(t, err, "seed", "RF-08 the usage lists the seed")
+		})
+	}
+}
+
+// O seed é aceito como comando: os erros são os da configuração e do banco, nunca o de uso.
+func TestRunSeedErrors(t *testing.T) {
+	t.Setenv("JWT_SECRET", "")
+
+	for name, tc := range map[string]struct {
+		databaseURL, validity, mentions string
+	}{
+		"RF-08 seed names the missing variable":      {databaseURL: "", mentions: "DATABASE_URL"},
+		"RF-08 seed checks the validity limits":      {databaseURL: unreachableDatabase, validity: "169h", mentions: "BUDGET_VALIDITY"},
+		"RF-08 seed fails when the database is down": {databaseURL: unreachableDatabase, mentions: "seed seed-os-pending revision 1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", tc.databaseURL)
+			t.Setenv("BUDGET_VALIDITY", tc.validity)
+			if tc.validity == "" {
+				require.NoError(t, os.Unsetenv("BUDGET_VALIDITY"))
+			}
+
+			err := bootstrap.Run(t.Context(), []string{"seed"})
+
+			require.Error(t, err)
+			assert.NotErrorIs(t, err, bootstrap.ErrUsage)
+			assert.ErrorContains(t, err, tc.mentions)
 		})
 	}
 }
@@ -231,6 +265,7 @@ func TestRunInvalidDatabaseURL(t *testing.T) {
 		"RF-05 without arguments": nil,
 		"RF-05 serve":             {"serve"},
 		"RF-05 migrate":           {"migrate", "up"},
+		"RF-08 seed":              {"seed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := bootstrap.Run(t.Context(), args)
@@ -292,4 +327,81 @@ func TestRunAuthentication(t *testing.T) {
 
 	stop()
 	requireStopped(t, result)
+}
+
+func TestClock(t *testing.T) {
+	t.Parallel()
+
+	brasilia := time.FixedZone("BRT", -3*3600)
+	fixed := time.Date(2026, 12, 19, 10, 30, 0, 123456789, brasilia)
+
+	got := bootstrap.Truncated(func() time.Time { return fixed })()
+
+	assert.Equal(t, time.Date(2026, 12, 19, 13, 30, 0, 123456000, time.UTC), got,
+		"RF-04 RF-06 UTC, cut to the microseconds that timestamptz keeps")
+	assert.Equal(t, time.UTC, bootstrap.Clock().Location(), "the real clock uses the same rule")
+}
+
+// captureStdout troca o os.Stdout, onde o Run escreve o log, por um pipe até o fim do teste.
+// Quem chama não pode usar t.Parallel.
+func captureStdout(t *testing.T) func() string {
+	t.Helper()
+
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	original := os.Stdout
+	os.Stdout = writer
+
+	var out strings.Builder
+	copied := make(chan struct{})
+	go func() {
+		defer close(copied)
+		_, _ = io.Copy(&out, reader)
+	}()
+
+	restored := false
+	restore := func() string {
+		if !restored {
+			restored = true
+			os.Stdout = original
+			assert.NoError(t, writer.Close())
+			<-copied
+			assert.NoError(t, reader.Close())
+		}
+
+		return out.String()
+	}
+	t.Cleanup(func() { restore() })
+
+	return restore
+}
+
+func TestRunWarnsWhenTheDevRoutesAreOn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		value    string
+		wantWarn bool
+	}{
+		"RF-08 warns at startup when the dev routes are on": {value: "true", wantWarn: true},
+		"RF-08 stays quiet with the default configuration":  {value: "", wantWarn: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logs := captureStdout(t)
+			env := map[string]string{}
+			if tc.value != "" {
+				env["DEV_ROUTES_ENABLED"] = tc.value
+			}
+
+			_, stop, result := startRun(t, env)
+			stop()
+			requireStopped(t, result)
+
+			out := logs()
+			assert.Contains(t, out, `"msg":"starting"`)
+			if tc.wantWarn {
+				assert.Contains(t, out, `"level":"WARN","msg":"dev_routes_enabled"`)
+			} else {
+				assert.NotContains(t, out, "dev_routes_enabled")
+			}
+		})
+	}
 }

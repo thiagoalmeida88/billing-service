@@ -23,9 +23,11 @@ Cópias do planejamento do grupo (Tech Challenge Fase 4), feitas em 14/12/2026. 
 | Pagamento | Mercado Pago, **Pix via Checkout Transparente** (API de Orders, `type: online`). No sandbox, `payer.first_name = "APRO"` aprova sozinho. QR dinâmico só como alternativa |
 | E-mail do pagador | O Mercado Pago exige. O cliente informa ao pedir a cobrança; o Billing repassa ao MP e **não grava** em banco, evento ou log |
 | Compensação | Todo desfazimento começa no evento `os.service-order.canceled` |
+| Momento do pagamento (D5) | O cliente paga **antes** do reparo |
+| OS sem aprovação (D20) | O OS Service a cancela **7 dias depois da criação dela**. O Billing só reage ao `os.service-order.canceled` |
+
+O `catalogo-eventos.md` ainda cita a D5 e a D20 como suposição: vale esta tabela.
 
 ## Ainda em aberto no grupo
 
-- **D5:** o cliente paga antes ou depois do reparo. Estes documentos supõem **antes**.
 - SNS na frente das filas.
-- Prazo para cancelar uma OS cujo orçamento ficou sem resposta.

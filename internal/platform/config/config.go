@@ -20,6 +20,10 @@ const (
 	minJWTSecretLength = 32
 	// maxShutdownTimeout deixa folga antes dos 30 s em que o Kubernetes mata o processo (RNF-06).
 	maxShutdownTimeout = 25 * time.Second
+	// Limites da validade do orçamento (RF-06): menos de um minuto não dá tempo de o
+	// cliente responder, e mais de uma semana segura a OS demais.
+	minBudgetValidity = time.Minute
+	maxBudgetValidity = 168 * time.Hour
 )
 
 const (
@@ -28,6 +32,7 @@ const (
 	envLogLevel         = "LOG_LEVEL"
 	envReadinessTimeout = "READINESS_TIMEOUT"
 	envShutdownTimeout  = "SHUTDOWN_TIMEOUT"
+	envBudgetValidity   = "BUDGET_VALIDITY"
 )
 
 // Config guarda a configuração do serviço. DatabaseURL e JWTSecret são segredos: nunca vão para o log.
@@ -39,6 +44,10 @@ type Config struct {
 	LogLevel         slog.Level    `env:"LOG_LEVEL" envDefault:"info"`
 	ReadinessTimeout time.Duration `env:"READINESS_TIMEOUT" envDefault:"500ms"`
 	ShutdownTimeout  time.Duration `env:"SHUTDOWN_TIMEOUT" envDefault:"20s"`
+	BudgetValidity   time.Duration `env:"BUDGET_VALIDITY" envDefault:"48h"`
+	// DevRoutesEnabled liga as rotas /v1/dev/*, que fazem o papel dos eventos do OS
+	// Service. Desligado por padrão: em produção, essas rotas não existem.
+	DevRoutesEnabled bool `env:"DEV_ROUTES_ENABLED" envDefault:"false"`
 }
 
 // problem liga um erro à variável que o causou.
@@ -64,24 +73,58 @@ func Load() (Config, error) {
 		cfg.JWTIssuers = nil
 	}
 
-	problems := parseProblems(aggregate)
-	for _, p := range cfg.validate() {
+	if err := joinProblems(parseProblems[Config](aggregate), cfg.validate()); err != nil {
+		return Config{}, err
+	}
+
+	return cfg, nil
+}
+
+// Seed é o que o subcomando seed usa: o banco e a validade do orçamento, sem o segredo do JWT.
+type Seed struct {
+	DatabaseURL    string        `env:"DATABASE_URL,required,notEmpty"`
+	BudgetValidity time.Duration `env:"BUDGET_VALIDITY" envDefault:"48h"`
+}
+
+// LoadSeed lê a configuração do seed, com as mesmas regras do Load para as duas variáveis.
+func LoadSeed() (Seed, error) {
+	cfg, err := env.ParseAs[Seed]()
+
+	var aggregate env.AggregateError
+	if err != nil && !errors.As(err, &aggregate) {
+		return Seed{}, fmt.Errorf("load config: %w", err)
+	}
+
+	var problems []problem
+	if p, ok := budgetValidityProblem(cfg.BudgetValidity); !ok {
+		problems = append(problems, p)
+	}
+	if err := joinProblems(parseProblems[Seed](aggregate), problems); err != nil {
+		return Seed{}, err
+	}
+
+	return cfg, nil
+}
+
+// joinProblems une os erros de leitura e os de validação num só, citando cada variável uma vez.
+func joinProblems(parsed, invalid []problem) error {
+	problems := parsed
+	for _, p := range invalid {
 		// Quem já falhou na leitura ficou com o valor zero: validar de novo só repetiria o erro.
 		if !slices.ContainsFunc(problems, func(q problem) bool { return q.variable == p.variable }) {
 			problems = append(problems, p)
 		}
 	}
-
-	if len(problems) > 0 {
-		errs := make([]error, 0, len(problems))
-		for _, p := range problems {
-			errs = append(errs, p.err)
-		}
-
-		return Config{}, fmt.Errorf("load config: %w", errors.Join(errs...))
+	if len(problems) == 0 {
+		return nil
 	}
 
-	return cfg, nil
+	errs := make([]error, 0, len(problems))
+	for _, p := range problems {
+		errs = append(errs, p.err)
+	}
+
+	return fmt.Errorf("load config: %w", errors.Join(errs...))
 }
 
 // LoadDatabaseURL lê só o que a migração usa, para quem a executa não precisar receber o
@@ -125,13 +168,29 @@ func (c Config) validate() []problem {
 	if c.ShutdownTimeout <= 0 || c.ShutdownTimeout > maxShutdownTimeout {
 		report(envShutdownTimeout, "must be greater than zero and at most %s", maxShutdownTimeout)
 	}
+	if p, ok := budgetValidityProblem(c.BudgetValidity); !ok {
+		problems = append(problems, p)
+	}
 
 	return problems
 }
 
-// parseProblems identifica a variável de cada erro de leitura. Nos erros de conversão,
+// budgetValidityProblem confere os limites da validade do orçamento (RF-06).
+func budgetValidityProblem(validity time.Duration) (problem, bool) {
+	if validity >= minBudgetValidity && validity <= maxBudgetValidity {
+		return problem{}, true
+	}
+
+	return problem{
+		variable: envBudgetValidity,
+		err: fmt.Errorf("%s must be between %s and %s", envBudgetValidity, minBudgetValidity,
+			maxBudgetValidity),
+	}, false
+}
+
+// parseProblems identifica a variável de cada erro de leitura de T. Nos erros de conversão,
 // a biblioteca cita o campo da struct, e o operador só conhece o nome da variável.
-func parseProblems(aggregate env.AggregateError) []problem {
+func parseProblems[T any](aggregate env.AggregateError) []problem {
 	problems := make([]problem, 0, len(aggregate.Errors))
 	for _, err := range aggregate.Errors {
 		p := problem{err: err}
@@ -147,7 +206,7 @@ func parseProblems(aggregate env.AggregateError) []problem {
 		case errors.As(err, &empty):
 			p.variable = empty.Key
 		case errors.As(err, &parseErr):
-			p.variable = variableName(parseErr.Name)
+			p.variable = variableName[T](parseErr.Name)
 			p.err = fmt.Errorf("environment variable %q is invalid: %w", p.variable, parseErr.Err)
 		}
 		problems = append(problems, p)
@@ -156,8 +215,8 @@ func parseProblems(aggregate env.AggregateError) []problem {
 	return problems
 }
 
-func variableName(field string) string {
-	f, ok := reflect.TypeFor[Config]().FieldByName(field)
+func variableName[T any](field string) string {
+	f, ok := reflect.TypeFor[T]().FieldByName(field)
 	if !ok {
 		return field
 	}
