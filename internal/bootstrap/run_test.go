@@ -1,14 +1,18 @@
 package bootstrap_test
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -19,6 +23,7 @@ import (
 
 	"github.com/thiagoalmeida88/billing-service/internal/bootstrap"
 	"github.com/thiagoalmeida88/billing-service/internal/platform/database"
+	"github.com/thiagoalmeida88/billing-service/internal/platform/httpserver"
 )
 
 // safetyLimit só evita que um defeito trave o teste.
@@ -56,6 +61,7 @@ func startRun(t *testing.T, env map[string]string) (addr string, stop context.Ca
 	t.Setenv("LOG_LEVEL", "info")
 	t.Setenv("READINESS_TIMEOUT", "500ms")
 	t.Setenv("SHUTDOWN_TIMEOUT", "5s")
+	t.Setenv("PAYMENT_GATEWAY", "fake")
 	// Sem herdar do shell: o padrão das rotas de dev é desligado (RF-08).
 	t.Setenv("DEV_ROUTES_ENABLED", "")
 	require.NoError(t, os.Unsetenv("DEV_ROUTES_ENABLED"))
@@ -260,6 +266,7 @@ func TestRunMigrateErrors(t *testing.T) {
 func TestRunInvalidDatabaseURL(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://billing:hunter2@127.0.0.1:port/billing")
 	t.Setenv("JWT_SECRET", testKey())
+	t.Setenv("PAYMENT_GATEWAY", "fake")
 
 	for name, args := range map[string][]string{
 		"RF-05 without arguments": nil,
@@ -397,11 +404,70 @@ func TestRunWarnsWhenTheDevRoutesAreOn(t *testing.T) {
 
 			out := logs()
 			assert.Contains(t, out, `"msg":"starting"`)
+			assert.Contains(t, out, `"level":"WARN","msg":"payment_gateway_fake"`, "spec 003 RF-08")
 			if tc.wantWarn {
 				assert.Contains(t, out, `"level":"WARN","msg":"dev_routes_enabled"`)
 			} else {
 				assert.NotContains(t, out, "dev_routes_enabled")
 			}
+		})
+	}
+}
+
+func TestRunProcess(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		timeout time.Duration
+		// frozen é uma conferência que não respeita o cancelamento.
+		frozen bool
+		// busy ocupa a porta: o servidor falha sem nenhum sinal.
+		busy bool
+	}{
+		"spec 003 RF-04 the database closes only after the check in progress": {timeout: safetyLimit},
+		"spec 003 RF-04 a frozen check does not hold the shutdown":            {timeout: 200 * time.Millisecond, frozen: true},
+		"spec 003 RF-04 a server that fails also stops the check":             {timeout: safetyLimit, busy: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			addr := "127.0.0.1:0"
+			if tc.busy {
+				var lc net.ListenConfig
+				ln, err := lc.Listen(t.Context(), "tcp", addr)
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = ln.Close() })
+				addr = ln.Addr().String()
+			}
+			ctx, stop := context.WithCancel(t.Context())
+			t.Cleanup(stop)
+			release := make(chan struct{})
+			t.Cleanup(func() { close(release) })
+			var checking atomic.Bool
+			checking.Store(true)
+			reconcile := func(ctx context.Context) {
+				if !tc.busy {
+					stop()
+				}
+				<-ctx.Done()
+				if tc.frozen {
+					<-release
+				}
+				// Dá ao encerramento a chance de passar na frente, se ele não esperar.
+				runtime.Gosched()
+				checking.Store(false)
+			}
+			closed, stillChecking := false, false
+			logs := &bytes.Buffer{}
+
+			err := bootstrap.RunProcess(ctx, httpserver.New(addr, http.NotFoundHandler()), reconcile,
+				func(time.Duration) { closed, stillChecking = true, checking.Load() },
+				tc.timeout, slog.New(slog.NewJSONHandler(logs, nil)))
+
+			assert.Equal(t, tc.busy, err != nil)
+			assert.True(t, closed)
+			assert.Equal(t, tc.frozen, stillChecking)
+			assert.Equal(t, tc.frozen, strings.Contains(logs.String(), "reconciler_stop_timeout"))
 		})
 	}
 }

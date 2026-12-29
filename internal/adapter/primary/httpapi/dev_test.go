@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -12,6 +13,7 @@ import (
 	"github.com/thiagoalmeida88/billing-service/internal/adapter/primary/httpapi"
 	"github.com/thiagoalmeida88/billing-service/internal/domain/budget"
 	"github.com/thiagoalmeida88/billing-service/internal/domain/money"
+	"github.com/thiagoalmeida88/billing-service/internal/domain/payment"
 	"github.com/thiagoalmeida88/billing-service/internal/port"
 )
 
@@ -31,7 +33,9 @@ func devHandler(t *testing.T, fake *fakeBudgets) http.Handler {
 
 	log, _ := jsonLogger()
 
-	return httpapi.NewHandler(httpapi.NewServer(fakeReadinessChecker{}, fake, fake, fake, log), testAuth(), true, log)
+	return httpapi.NewHandler(httpapi.NewServer(httpapi.ServerDeps{
+		Readiness: fakeReadinessChecker{}, Budgets: fake, Decisions: fake, Events: fake, Log: log,
+	}), testAuth(), true, log)
 }
 
 const createBody = `{
@@ -227,7 +231,9 @@ func TestDevRoutesWithoutIdentity(t *testing.T) {
 	t.Parallel()
 
 	fake := &fakeBudgets{}
-	srv := httpapi.NewServer(fakeReadinessChecker{}, fake, fake, fake, nil)
+	srv := httpapi.NewServer(httpapi.ServerDeps{
+		Readiness: fakeReadinessChecker{}, Budgets: fake, Decisions: fake, Events: fake,
+	})
 
 	_, createErr := srv.CreateDevBudget(t.Context(), httpapi.CreateDevBudgetRequestObject{Body: &httpapi.CreateBudgetRequest{}})
 	_, cancelErr := srv.CancelDevServiceOrder(t.Context(), httpapi.CancelDevServiceOrderRequestObject{ServiceOrderId: "os-1"})
@@ -237,4 +243,79 @@ func TestDevRoutesWithoutIdentity(t *testing.T) {
 	assert.NotErrorIs(t, createErr, port.ErrForbidden, "a wiring defect is a 500")
 	assert.NotErrorIs(t, cancelErr, port.ErrForbidden, "a wiring defect is a 500")
 	assert.Empty(t, fake.calls)
+}
+
+type fakeSimulator struct {
+	err error
+
+	id     uuid.UUID
+	status payment.ChargeStatus
+}
+
+func (f *fakeSimulator) Simulate(_ context.Context, id uuid.UUID, status payment.ChargeStatus) (port.PaymentView, error) {
+	f.id, f.status = id, status
+	return pendingPayment(), f.err
+}
+
+func TestSimulateRoute(t *testing.T) {
+	t.Parallel()
+
+	const target = "/v1/dev/payments/01937a70-1b2c-7d3e-8f40-5a6b7c8d9e0f/simulate"
+	handler := func(simulator httpapi.PaymentSimulator, devRoutes bool) http.Handler {
+		log, _ := jsonLogger()
+		return httpapi.NewHandler(httpapi.NewServer(httpapi.ServerDeps{
+			Readiness: fakeReadinessChecker{}, Simulator: simulator, Log: log,
+		}), testAuth(), devRoutes, log)
+	}
+
+	for outcome, want := range map[string]payment.ChargeStatus{
+		"PAID": payment.ChargePaid, "EXPIRED": payment.ChargeExpired, "CANCELED": payment.ChargeCanceled,
+	} {
+		t.Run("RF-08 simulates "+outcome, func(t *testing.T) {
+			t.Parallel()
+
+			fake := &fakeSimulator{}
+
+			rec := request(t, handler(fake, true), http.MethodPost, target, bearer(t, employeeClaims()), `{"outcome":"`+outcome+`"}`)
+
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.JSONEq(t, pendingPaymentJSON, rec.Body.String())
+			assert.Equal(t, paymentID, fake.id)
+			assert.Equal(t, want, fake.status)
+		})
+	}
+
+	for name, tc := range map[string]struct {
+		simulator httpapi.PaymentSimulator
+		off       bool
+		customer  bool
+		body      string
+		want      int
+	}{
+		"RF-08 a customer: 403":                  {simulator: &fakeSimulator{}, customer: true, want: http.StatusForbidden},
+		"RF-08 the dev routes are off: 404":      {simulator: &fakeSimulator{}, off: true, want: http.StatusNotFound},
+		"RF-08 with Mercado Pago: 404":           {want: http.StatusNotFound},
+		"RF-08 an unknown payment: 404":          {simulator: &fakeSimulator{err: payment.ErrNotFound}, want: http.StatusNotFound},
+		"RF-08 it changed at every attempt: 409": {simulator: &fakeSimulator{err: payment.ErrConflict}, want: http.StatusConflict},
+		"RNF-07 an unknown outcome: 400":         {simulator: &fakeSimulator{}, body: `{"outcome":"LOST"}`, want: http.StatusBadRequest},
+		"RNF-07 without an outcome: 400":         {simulator: &fakeSimulator{}, body: `{}`, want: http.StatusBadRequest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			claims := employeeClaims()
+			if tc.customer {
+				claims = customerClaims()
+			}
+			body := tc.body
+			if body == "" {
+				body = `{"outcome":"PAID"}`
+			}
+
+			rec := request(t, handler(tc.simulator, !tc.off), http.MethodPost, target, bearer(t, claims), body)
+
+			assert.Equal(t, tc.want, rec.Code)
+			assert.Equal(t, "application/problem+json", rec.Header().Get("Content-Type"), "RNF-07")
+		})
+	}
 }

@@ -4,6 +4,7 @@ package bootstrap_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -73,14 +74,21 @@ func TestRunMigrate(t *testing.T) {
 	require.NoError(t, bootstrap.Run(t.Context(), []string{"migrate", "up"}), "RF-07 nothing to apply is not an error")
 	version, dirty, err := m.Version()
 	require.NoError(t, err)
-	assert.Equal(t, uint(2), version)
+	assert.Equal(t, uint(3), version)
 	assert.False(t, dirty)
+	assert.True(t, tableExists(t, databaseURL, "payments"), "spec 003 RF-01 creates payments")
 	budgetTables := []string{"budgets", "budget_items", "canceled_service_orders"}
 	for _, table := range budgetTables {
 		assert.True(t, tableExists(t, databaseURL, table), "spec 002 RF-02 creates %s", table)
 	}
 
 	require.NoError(t, bootstrap.Run(t.Context(), []string{"migrate", "down"}), "RF-07 undoes the last version")
+	version, _, err = m.Version()
+	require.NoError(t, err)
+	assert.Equal(t, uint(2), version)
+	assert.False(t, tableExists(t, databaseURL, "payments"), "spec 003 RF-01 the down drops payments")
+
+	require.NoError(t, bootstrap.Run(t.Context(), []string{"migrate", "down"}))
 	version, _, err = m.Version()
 	require.NoError(t, err)
 	assert.Equal(t, uint(1), version)
@@ -146,9 +154,10 @@ func (b *safeBuffer) String() string {
 
 // budgetAPI é a API montada como em produção, sobre um Postgres só do teste.
 type budgetAPI struct {
-	url   string
-	store *postgres.BudgetStore
-	logs  *safeBuffer
+	url         string
+	databaseURL string
+	store       *postgres.BudgetStore
+	logs        *safeBuffer
 	// ahead é quanto o relógio dos casos de uso está adiantado. Atômico porque o servidor o
 	// lê em outra goroutine.
 	ahead atomic.Int64
@@ -163,6 +172,13 @@ func (api *budgetAPI) advance(t *testing.T, d time.Duration) {
 }
 
 func newBudgetAPI(t *testing.T, devRoutes bool) *budgetAPI {
+	t.Helper()
+
+	return newAPI(t, func(cfg *config.Config) { cfg.DevRoutesEnabled = devRoutes }, nil)
+}
+
+// newAPI sobe a API e a rotina de conferência. mercadoPago atende as chamadas do SDK.
+func newAPI(t *testing.T, change func(*config.Config), mercadoPago http.RoundTripper) *budgetAPI {
 	t.Helper()
 
 	container, err := tcpostgres.Run(t.Context(), "postgres:17-alpine", tcpostgres.BasicWaitStrategies())
@@ -182,16 +198,31 @@ func newBudgetAPI(t *testing.T, devRoutes bool) *budgetAPI {
 
 	logs := &safeBuffer{}
 	cfg := config.Config{
-		JWTSecret:        testKey(),
-		JWTIssuers:       []string{testIssuer},
-		ReadinessTimeout: 5 * time.Second,
-		BudgetValidity:   48 * time.Hour,
-		DevRoutesEnabled: devRoutes,
+		JWTSecret:         testKey(),
+		JWTIssuers:        []string{testIssuer},
+		ReadinessTimeout:  5 * time.Second,
+		BudgetValidity:    48 * time.Hour,
+		PaymentGateway:    config.GatewayFake,
+		PixExpiration:     30 * time.Minute,
+		RefundMaxAttempts: 10,
 	}
-	api := &budgetAPI{store: postgres.NewBudgetStore(pool), logs: logs}
+	change(&cfg)
+	api := &budgetAPI{databaseURL: databaseURL, store: postgres.NewBudgetStore(pool), logs: logs}
 	now := func() time.Time { return time.Now().Add(time.Duration(api.ahead.Load())) }
-	srv := httptest.NewServer(bootstrap.NewHandler(cfg, pool, slog.New(slog.NewJSONHandler(logs, nil)), now))
+	handler, reconcile, err := bootstrap.NewApp(cfg, pool, slog.New(slog.NewJSONHandler(logs, nil)), now, mercadoPago)
+	require.NoError(t, err)
+	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
+	ctx, stop := context.WithCancel(t.Context())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		reconcile(ctx)
+	}()
+	t.Cleanup(func() {
+		stop()
+		<-stopped
+	})
 	api.url = srv.URL
 
 	return api

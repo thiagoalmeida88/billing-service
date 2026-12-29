@@ -14,7 +14,7 @@ import (
 var errNoIdentity = errors.New("request without identity")
 
 // Os handlers de orçamento devolvem os erros da porta sem tratá-los: quem os converte em
-// problem+json é o handleResponseError, pelo budgetProblem. Assim o mapa fica num lugar só.
+// problem+json é o handleResponseError, pelo domainProblem. Assim o mapa fica num lugar só.
 
 // GetBudget devolve o orçamento pelo ID (RF-03).
 func (s *Server) GetBudget(ctx context.Context, request GetBudgetRequestObject) (GetBudgetResponseObject, error) {

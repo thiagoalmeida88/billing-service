@@ -55,11 +55,11 @@ func seed(ctx context.Context) error {
 
 	log := logger.New(os.Stdout, slog.LevelInfo)
 	store := postgres.NewBudgetStore(pool)
-	current := service.NewBudgets(store, store, clock, uuid.NewV7, cfg.BudgetValidity, log)
+	current := service.NewBudgets(store, store, clock, uuid.NewV7, cfg.BudgetValidity, func() {}, log)
 	// O expirado nasce com o relógio atrasado além da validade: é o mesmo que esperar o
 	// prazo passar, sem gravar o estado no banco por fora.
 	pastClock := func() time.Time { return clock().Add(-cfg.BudgetValidity - time.Minute) }
-	past := service.NewBudgets(store, store, pastClock, uuid.NewV7, cfg.BudgetValidity, log)
+	past := service.NewBudgets(store, store, pastClock, uuid.NewV7, cfg.BudgetValidity, func() {}, log)
 
 	return seedBudgets(ctx, current, past, log)
 }

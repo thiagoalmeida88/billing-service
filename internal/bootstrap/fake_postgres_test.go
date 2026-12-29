@@ -27,7 +27,7 @@ func newFakePostgres(t *testing.T, pings int32) *fakePostgres {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = ln.Close() })
 
-	db := &fakePostgres{ln: ln, terminated: make(chan struct{}, 1)}
+	db := &fakePostgres{ln: ln, terminated: make(chan struct{}, 8)}
 	db.pings.Store(pings)
 	go func() {
 		for {
@@ -53,6 +53,7 @@ func (db *fakePostgres) serve(conn net.Conn) {
 		authenticationOK = "R\x00\x00\x00\x08\x00\x00\x00\x00"
 		emptyQuery       = "I\x00\x00\x00\x04"
 		readyForQuery    = "Z\x00\x00\x00\x05I"
+		queryError       = "E\x00\x00\x00\x19SERROR\x00C42P01\x00Mfake\x00\x00"
 	)
 
 	// A mensagem inicial é a única sem o byte do tipo.
@@ -72,6 +73,16 @@ func (db *fakePostgres) serve(conn net.Conn) {
 		case kind[0] == 'X': // Terminate
 			db.terminated <- struct{}{}
 			return
+		// A rotina de conferência usa o protocolo estendido: recebe erro, sem gastar um ping.
+		case kind[0] == 'P': // Parse
+			if _, err := io.WriteString(conn, queryError); err != nil {
+				return
+			}
+		case kind[0] == 'S': // Sync
+			if _, err := io.WriteString(conn, readyForQuery); err != nil {
+				return
+			}
+		case kind[0] != 'Q': // o resto do pedido que já falhou
 		case db.pings.Add(-1) >= 0:
 			if _, err := io.WriteString(conn, emptyQuery+readyForQuery); err != nil {
 				return

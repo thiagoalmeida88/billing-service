@@ -9,6 +9,7 @@ import (
 	"uuid"
 
 	"github.com/thiagoalmeida88/billing-service/internal/domain/budget"
+	"github.com/thiagoalmeida88/billing-service/internal/domain/payment"
 	"github.com/thiagoalmeida88/billing-service/internal/port"
 )
 
@@ -24,6 +25,7 @@ type Budgets struct {
 	now      func() time.Time
 	newID    func() uuid.UUID
 	validity time.Duration
+	wake     func()
 	log      *slog.Logger
 }
 
@@ -34,16 +36,18 @@ var (
 )
 
 // NewBudgets cria os casos de uso. now e newID vêm de fora para que os testes controlem o
-// relógio e os IDs; validity é o prazo de cada revisão (RF-06).
+// relógio e os IDs; validity é o prazo de cada revisão (RF-06);
+// wake acorda a rotina que desfaz os pagamentos e não pode bloquear.
 func NewBudgets(
 	repo port.BudgetRepository,
 	uow port.ServiceOrderUnitOfWork,
 	now func() time.Time,
 	newID func() uuid.UUID,
 	validity time.Duration,
+	wake func(),
 	log *slog.Logger,
 ) *Budgets {
-	return &Budgets{repo: repo, uow: uow, now: now, newID: newID, validity: validity, log: log}
+	return &Budgets{repo: repo, uow: uow, now: now, newID: newID, validity: validity, wake: wake, log: log}
 }
 
 // Get devolve o orçamento pelo ID (RF-03).
@@ -76,10 +80,7 @@ func (s *Budgets) GetCurrent(ctx context.Context, actor port.Actor, serviceOrder
 // view aplica a regra de quem pode consultar: o cliente dono, o atendente e o admin. Para
 // outro cliente, o orçamento não existe, para não revelar que ele existe.
 func (s *Budgets) view(actor port.Actor, find func() (*budget.Budget, error)) (port.BudgetView, error) {
-	switch {
-	case actor.Kind == port.ActorEmployee && (actor.Role == port.RoleAttendant || actor.Role == port.RoleAdmin):
-	case actor.Kind == port.ActorCustomer:
-	default:
+	if !canRead(actor) {
 		return port.BudgetView{}, port.ErrForbidden
 	}
 
@@ -92,6 +93,16 @@ func (s *Budgets) view(actor port.Actor, find func() (*budget.Budget, error)) (p
 	}
 
 	return toView(b, s.now()), nil
+}
+
+// canRead diz se quem chama pode consultar orçamentos e pagamentos: cliente, atendente e
+// admin. Que o cliente seja o dono é conferido depois da leitura.
+func canRead(actor port.Actor) bool {
+	if actor.Kind == port.ActorEmployee {
+		return actor.Role == port.RoleAttendant || actor.Role == port.RoleAdmin
+	}
+
+	return actor.Kind == port.ActorCustomer
 }
 
 // Approve registra a aprovação do cliente dono (RF-04).
@@ -225,6 +236,9 @@ func (s *Budgets) Price(ctx context.Context, in port.PricedServiceOrder) (port.B
 // Cancel guarda o cancelamento da OS e cancela o orçamento atual, exceto se ele estiver
 // recusado, porque a recusa fica no histórico (RF-07). Se uma aprovação gravar o orçamento
 // ao mesmo tempo, a transação inteira roda de novo, relendo o orçamento.
+//
+// Os pagamentos da OS só recebem o pedido de desfazer: quem fala com o gateway é a rotina de
+// conferência, para o cancelamento funcionar mesmo com ele fora do ar.
 func (s *Budgets) Cancel(ctx context.Context, serviceOrderID string) error {
 	if err := budget.CheckServiceOrderID(serviceOrderID); err != nil {
 		return fmt.Errorf("cancel service order: %w", err)
@@ -232,12 +246,21 @@ func (s *Budgets) Cancel(ctx context.Context, serviceOrderID string) error {
 
 	var err error
 	for range maxCancelAttempts {
-		var canceled *budget.Budget
+		var (
+			canceled  *budget.Budget
+			refunding []*payment.Payment
+			undo      bool
+		)
 		now := s.now()
 		err = s.uow.WithServiceOrder(ctx, serviceOrderID, func(tx port.ServiceOrderTx) error {
 			canceled = nil
 			if err := tx.MarkCanceled(ctx, now); err != nil {
 				return fmt.Errorf("mark canceled: %w", err)
+			}
+
+			var err error
+			if refunding, undo, err = undoPayments(ctx, tx, now); err != nil {
+				return err
 			}
 
 			current, err := tx.FindCurrent(ctx)
@@ -261,16 +284,50 @@ func (s *Budgets) Cancel(ctx context.Context, serviceOrderID string) error {
 			if canceled != nil {
 				s.logBudget(ctx, slog.LevelInfo, "budget_canceled", canceled, now)
 			}
+			for _, p := range refunding {
+				logPayment(ctx, s.log, slog.LevelInfo, "payment_refund_requested", p)
+			}
+			if undo {
+				s.wake()
+			}
 			return nil
 		}
-		if !errors.Is(err, budget.ErrConflict) {
+		if !errors.Is(err, budget.ErrConflict) && !errors.Is(err, payment.ErrConflict) {
 			break
 		}
-		s.log.WarnContext(ctx, "budget_conflict", slog.String("service_order_id", serviceOrderID),
+		event := "budget_conflict"
+		if errors.Is(err, payment.ErrConflict) {
+			event = "payment_conflict"
+		}
+		s.log.WarnContext(ctx, event, slog.String("service_order_id", serviceOrderID),
 			slog.String("operation", "cancel"))
 	}
 
 	return fmt.Errorf("cancel service order %s: %w", serviceOrderID, err)
+}
+
+// undoPayments pede o desfazimento de todos os pagamentos da OS, inclusive os de revisões
+// substituídas. Devolve os que passaram a aguardar estorno e se há algo a desfazer.
+func undoPayments(ctx context.Context, tx port.ServiceOrderTx, now time.Time) (refunding []*payment.Payment, undo bool, err error) {
+	payments, err := tx.ListPayments(ctx)
+	if err != nil {
+		return nil, false, fmt.Errorf("list payments: %w", err)
+	}
+
+	for _, p := range payments {
+		if !p.RequestUndo(now) {
+			continue
+		}
+		if err := tx.UpdatePayment(ctx, p); err != nil {
+			return nil, false, fmt.Errorf("undo payment %s: %w", p.ID(), err)
+		}
+		undo = true
+		if p.Status() == payment.StatusRefundPending {
+			refunding = append(refunding, p)
+		}
+	}
+
+	return refunding, undo, nil
 }
 
 // logBudget registra uma mudança do orçamento só com IDs: nunca o cliente nem as

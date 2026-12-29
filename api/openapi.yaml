@@ -20,6 +20,12 @@ tags:
     description: |
       Orçamento da OS. O cliente dono consulta, aprova e recusa; o atendente e o
       administrador só consultam. Para outro cliente, o orçamento não existe (404).
+  - name: payments
+    description: |
+      Pagamento do orçamento aprovado, por Pix. Só o cliente dono cobra; ele, o atendente e
+      o administrador consultam. Para outro cliente, o pagamento não existe (404).
+  - name: webhooks
+    description: Avisos do Mercado Pago. Públicos, mas só valem com a assinatura dele.
   - name: dev
     description: |
       Só para desenvolvimento: fazem o papel dos eventos do OS Service. Ficam desligadas
@@ -204,6 +210,186 @@ paths:
           $ref: "#/components/responses/ContentTooLarge"
         "500":
           $ref: "#/components/responses/InternalError"
+  /v1/payments:
+    post:
+      operationId: createPayment
+      tags: [payments]
+      summary: Cobra o orçamento aprovado por Pix
+      description: |
+        Só o cliente dono cobra. O orçamento tem uma cobrança só: repetir o pedido devolve a
+        mesma (200), sem usar o e-mail novo. O e-mail vai para o Mercado Pago, que o exige, e
+        não é gravado.
+
+        Com 503, não se sabe se a cobrança foi criada. Repetir o pedido é seguro: nunca gera
+        uma segunda cobrança.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePaymentRequest"
+            example:
+              budgetId: 01937a6e-8f2a-7c3b-9d4e-5f6a7b8c9d0e
+              payerEmail: cliente@example.com
+      responses:
+        "201":
+          description: A cobrança criada, com o QR do Pix.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+              examples:
+                pending:
+                  $ref: "#/components/examples/PendingPayment"
+        "200":
+          description: O orçamento já tinha esta cobrança. Nada foi criado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+              examples:
+                pending:
+                  $ref: "#/components/examples/PendingPayment"
+                approved:
+                  $ref: "#/components/examples/ApprovedPayment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/ContentTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/PaymentProviderUnavailable"
+    get:
+      operationId: getPaymentByBudget
+      tags: [payments]
+      summary: Consulta o pagamento de um orçamento
+      description: Responde 404 enquanto o orçamento não tiver cobrança.
+      parameters:
+        - name: budgetId
+          in: query
+          required: true
+          description: ID do orçamento (UUID).
+          schema:
+            type: string
+            format: uuid
+            x-go-type: uuid.UUID
+            x-go-type-import:
+              path: uuid
+          example: 01937a6e-8f2a-7c3b-9d4e-5f6a7b8c9d0e
+      responses:
+        "200":
+          description: O pagamento.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+              examples:
+                pending:
+                  $ref: "#/components/examples/PendingPayment"
+                approved:
+                  $ref: "#/components/examples/ApprovedPayment"
+                failed:
+                  $ref: "#/components/examples/FailedPayment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /v1/payments/{paymentId}:
+    get:
+      operationId: getPayment
+      tags: [payments]
+      summary: Consulta um pagamento pelo ID
+      description: O QR só aparece enquanto o cliente ainda deve pagar.
+      parameters:
+        - $ref: "#/components/parameters/PaymentId"
+      responses:
+        "200":
+          description: O pagamento.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+              examples:
+                pending:
+                  $ref: "#/components/examples/PendingPayment"
+                approved:
+                  $ref: "#/components/examples/ApprovedPayment"
+                failed:
+                  $ref: "#/components/examples/FailedPayment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /v1/webhooks/mercadopago:
+    post:
+      operationId: receiveMercadoPagoWebhook
+      tags: [webhooks]
+      summary: Recebe um aviso do Mercado Pago
+      description: |
+        O Mercado Pago avisa que uma order mudou. O aviso não muda o pagamento: só adianta a
+        consulta ao Mercado Pago. Um aviso repetido, atrasado ou de uma order desconhecida
+        também responde 200. O corpo é ignorado, porque a assinatura não o cobre.
+
+        Com o simulador ligado (`PAYMENT_GATEWAY=fake`), responde 404.
+      security: []
+      parameters:
+        - name: data.id
+          in: query
+          description: ID da order. Faz parte da assinatura.
+          schema:
+            type: string
+          example: ORD01HRYFWNYRE1MR1E60MW3X0T2P
+        - name: x-signature
+          in: header
+          description: Instante e HMAC do aviso, no formato `ts=...,v1=...`.
+          schema:
+            type: string
+        - name: x-request-id
+          in: header
+          description: ID do aviso. Faz parte da assinatura.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Aviso aceito.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Assinatura ausente ou inválida. A resposta não diz o motivo.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: about:blank
+                title: Unauthorized
+                status: 401
+                instance: /v1/webhooks/mercadopago
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /v1/dev/budgets:
     post:
       operationId: createDevBudget
@@ -275,8 +461,11 @@ paths:
       description: |
         Faz o papel do evento `os.service-order.canceled`. Cancela o orçamento atual, exceto
         se ele estiver recusado. Vale mesmo sem orçamento: depois disso, a OS não aceita
-        orçamento novo. Repetir não muda nada. Se outra gravação mudar o orçamento a cada
-        tentativa, o serviço desiste depois de três e responde 409 `/problems/budget-conflict`.
+        orçamento novo. Repetir não muda nada. A cobrança aberta é cancelada, e a paga,
+        estornada, logo depois da resposta.
+
+        Se outra gravação mudar o orçamento ou o pagamento a cada tentativa, o serviço desiste
+        depois de três e responde 409 `/problems/budget-conflict` ou `/problems/payment-conflict`.
       parameters:
         - name: serviceOrderId
           in: path
@@ -300,6 +489,50 @@ paths:
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
+  /v1/dev/payments/{paymentId}/simulate:
+    post:
+      operationId: simulateDevPayment
+      tags: [dev]
+      summary: Simula o que acontece com a cobrança
+      description: |
+        Faz o papel do cliente e do Mercado Pago, e confere o pagamento na hora. Se a cobrança
+        não está mais aberta, nada muda, e a resposta é o pagamento atual.
+
+        Só existe com o simulador (`PAYMENT_GATEWAY=fake`). Com o Mercado Pago, responde 404.
+      parameters:
+        - $ref: "#/components/parameters/PaymentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimulatePaymentRequest"
+      responses:
+        "200":
+          description: O pagamento depois da conferência.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+              examples:
+                approved:
+                  $ref: "#/components/examples/ApprovedPayment"
+                failed:
+                  $ref: "#/components/examples/FailedPayment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/ContentTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
 components:
   parameters:
     BudgetId:
@@ -314,6 +547,18 @@ components:
         x-go-type-import:
           path: uuid
       example: 01937a6e-8f2a-7c3b-9d4e-5f6a7b8c9d0e
+    PaymentId:
+      name: paymentId
+      in: path
+      required: true
+      description: ID do pagamento (UUID).
+      schema:
+        type: string
+        format: uuid
+        x-go-type: uuid.UUID
+        x-go-type-import:
+          path: uuid
+      example: 01937a70-1b2c-7d3e-8f40-5a6b7c8d9e0f
   securitySchemes:
     bearerAuth:
       type: http
@@ -435,6 +680,94 @@ components:
       properties:
         reason:
           $ref: "#/components/schemas/RejectionReason"
+    SimulatePaymentRequest:
+      type: object
+      required: [outcome]
+      properties:
+        outcome:
+          type: string
+          description: O que acontece com a cobrança aberta.
+          enum: [PAID, EXPIRED, CANCELED]
+          example: PAID
+    PaymentStatus:
+      type: string
+      description: |
+        - `PENDING`: aguarda o pagamento.
+        - `APPROVED`: pago.
+        - `FAILED`: a cobrança venceu ou foi cancelada. O orçamento é cancelado junto.
+        - `REFUND_PENDING`: a OS foi cancelada depois do pagamento, e o estorno está em andamento.
+        - `REFUNDED`: estornado.
+        - `REFUND_FAILED`: o estorno falhou em todas as tentativas e precisa de ação manual.
+      enum: [PENDING, APPROVED, FAILED, REFUND_PENDING, REFUNDED, REFUND_FAILED]
+    PaymentFailureReason:
+      type: string
+      enum: [EXPIRED, CANCELED]
+    Payment:
+      type: object
+      description: O pagamento do orçamento. Não traz o cliente nem o e-mail do pagador.
+      required: [id, budgetId, status, amountCents, createdAt, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: uuid
+        budgetId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: uuid
+        status:
+          $ref: "#/components/schemas/PaymentStatus"
+        failureReason:
+          $ref: "#/components/schemas/PaymentFailureReason"
+        amountCents:
+          type: integer
+          format: int64
+          description: Valor cobrado, em centavos. É o total do orçamento.
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: Até quando o Pix pode ser pago.
+        approvedAt:
+          type: string
+          format: date-time
+          description: Quando o Billing soube que o dinheiro entrou, e não o instante do Pix.
+        failedAt:
+          type: string
+          format: date-time
+        refundedAt:
+          type: string
+          format: date-time
+        qrCode:
+          type: string
+          description: Pix copia e cola. Só enquanto o cliente ainda deve pagar.
+        qrCodeBase64:
+          type: string
+          description: Imagem PNG do QR, em base64. Só enquanto o cliente ainda deve pagar.
+        ticketUrl:
+          type: string
+          description: Página do Mercado Pago com o QR. Só enquanto o cliente ainda deve pagar.
+    CreatePaymentRequest:
+      type: object
+      required: [budgetId, payerEmail]
+      properties:
+        budgetId:
+          type: string
+          format: uuid
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: uuid
+        payerEmail:
+          type: string
+          maxLength: 254
+          description: E-mail do pagador. O serviço o repassa ao Mercado Pago e não o grava.
+          example: cliente@example.com
     HealthStatus:
       type: object
       required: [status]
@@ -450,8 +783,8 @@ components:
         type:
           type: string
           description: |
-            URI do tipo de erro. `about:blank` quando o status já diz tudo. Os conflitos do
-            orçamento têm tipo próprio, como `/problems/budget-expired`.
+            URI do tipo de erro. `about:blank` quando o status já diz tudo. Os conflitos
+            têm tipo próprio, como `/problems/budget-expired`.
           example: about:blank
         title:
           type: string
@@ -495,11 +828,12 @@ components:
             instance: /v1/budgets/01937a6e-8f2a-7c3b-9d4e-5f6a7b8c9d0e/approve
     Conflict:
       description: |
-        O estado do orçamento não permite a operação. O `type` diz o motivo:
+        O estado do orçamento ou do pagamento não permite a operação. O `type` diz o motivo:
         `/problems/budget-expired`, `/problems/budget-superseded`,
         `/problems/budget-invalid-transition`, `/problems/budget-already-approved`,
-        `/problems/service-order-canceled` ou `/problems/budget-conflict` (outra gravação
-        mudou o orçamento ao mesmo tempo; leia de novo antes de tentar outra vez).
+        `/problems/budget-not-approved`, `/problems/service-order-canceled`,
+        `/problems/budget-conflict` ou `/problems/payment-conflict` (nos dois últimos, outra
+        gravação mudou o dado ao mesmo tempo; leia de novo antes de tentar outra vez).
       content:
         application/problem+json:
           schema:
@@ -591,7 +925,55 @@ components:
             title: Service Unavailable
             status: 503
             instance: /v1/ready
+    PaymentProviderUnavailable:
+      description: O Mercado Pago não respondeu. Repita o pedido depois do `Retry-After`.
+      headers:
+        Retry-After:
+          description: Segundos até a próxima tentativa.
+          schema:
+            type: integer
+          example: 30
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Service Unavailable
+            status: 503
+            detail: The payment provider is unavailable. Try again.
+            instance: /v1/payments
   examples:
+    PendingPayment:
+      value:
+        id: 01937a70-1b2c-7d3e-8f40-5a6b7c8d9e0f
+        budgetId: 01937a6e-8f2a-7c3b-9d4e-5f6a7b8c9d0e
+        status: PENDING
+        amountCents: 25000
+        createdAt: "2026-12-18T14:35:00Z"
+        expiresAt: "2026-12-18T15:05:00Z"
+        qrCode: 00020126...6304ABCD
+        qrCodeBase64: iVBORw0KGgo...
+        ticketUrl: https://www.mercadopago.com.br/sandbox/payments/123/ticket
+    ApprovedPayment:
+      value:
+        id: 01937a70-1b2c-7d3e-8f40-5a6b7c8d9e0f
+        budgetId: 01937a6e-8f2a-7c3b-9d4e-5f6a7b8c9d0e
+        status: APPROVED
+        amountCents: 25000
+        createdAt: "2026-12-18T14:35:00Z"
+        expiresAt: "2026-12-18T15:05:00Z"
+        approvedAt: "2026-12-18T14:41:00Z"
+    FailedPayment:
+      value:
+        id: 01937a70-1b2c-7d3e-8f40-5a6b7c8d9e0f
+        budgetId: 01937a6e-8f2a-7c3b-9d4e-5f6a7b8c9d0e
+        status: FAILED
+        failureReason: EXPIRED
+        amountCents: 25000
+        createdAt: "2026-12-18T14:35:00Z"
+        expiresAt: "2026-12-18T15:05:00Z"
+        failedAt: "2026-12-18T15:06:00Z"
     PendingBudget:
       value:
         id: 01937a6e-8f2a-7c3b-9d4e-5f6a7b8c9d0e

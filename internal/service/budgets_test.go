@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
@@ -49,10 +50,14 @@ type fakeBudgetRepository struct {
 	// gravação tivesse ganhado a corrida.
 	conflicts int
 	updates   int
+
+	payments *fakePaymentRepository
 }
 
 func newFakeRepository() *fakeBudgetRepository {
-	return &fakeBudgetRepository{budgets: map[uuid.UUID]*budget.Budget{}, canceled: map[string]time.Time{}}
+	return &fakeBudgetRepository{
+		budgets: map[uuid.UUID]*budget.Budget{}, canceled: map[string]time.Time{}, payments: newFakePaymentRepository(),
+	}
 }
 
 func (r *fakeBudgetRepository) FindByID(_ context.Context, id uuid.UUID) (*budget.Budget, error) {
@@ -156,16 +161,24 @@ func (r *fakeBudgetRepository) stored(t *testing.T, id uuid.UUID) *budget.Budget
 type fakeUnitOfWork struct {
 	repo  *fakeBudgetRepository
 	calls []string
+	open  atomic.Int32 // transações abertas agora
 }
 
-func (u *fakeUnitOfWork) WithServiceOrder(_ context.Context, serviceOrderID string, fn func(port.ServiceOrderTx) error) error {
+func (u *fakeUnitOfWork) WithServiceOrder(ctx context.Context, serviceOrderID string, fn func(port.ServiceOrderTx) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	u.repo.mu.Lock()
 	defer u.repo.mu.Unlock()
 
+	u.open.Add(1)
+	defer u.open.Add(-1)
 	u.calls = append(u.calls, serviceOrderID)
 	budgets, canceled := maps.Clone(u.repo.budgets), maps.Clone(u.repo.canceled)
+	restorePayments := u.repo.payments.snapshot()
 	if err := fn(&fakeTx{repo: u.repo, serviceOrderID: serviceOrderID}); err != nil {
 		u.repo.budgets, u.repo.canceled = budgets, canceled
+		restorePayments()
 		return err
 	}
 
@@ -233,6 +246,8 @@ type fixture struct {
 	log  *bytes.Buffer
 	now  time.Time
 	ids  int
+
+	wakes int // vezes em que a rotina de conferência foi acordada
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -241,7 +256,7 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{repo: newFakeRepository(), log: &bytes.Buffer{}, now: start}
 	f.uow = &fakeUnitOfWork{repo: f.repo}
 	log := slog.New(slog.NewJSONHandler(f.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	f.svc = service.NewBudgets(f.repo, f.uow, func() time.Time { return f.now }, f.nextID, validity, log)
+	f.svc = service.NewBudgets(f.repo, f.uow, func() time.Time { return f.now }, f.nextID, validity, func() { f.wakes++ }, log)
 
 	return f
 }

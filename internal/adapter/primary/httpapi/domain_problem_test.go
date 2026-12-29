@@ -14,7 +14,7 @@ import (
 	"github.com/thiagoalmeida88/billing-service/internal/port"
 )
 
-// O budgetProblem é testado pela API pública: um handler de orçamento devolve o erro, e a
+// O domainProblem é testado pela API pública: um handler de orçamento devolve o erro, e a
 // resposta mostra o status, o tipo e o detail escolhidos.
 
 func TestBudgetRoutesErrors(t *testing.T) {

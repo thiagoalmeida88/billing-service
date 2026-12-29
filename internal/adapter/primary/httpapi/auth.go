@@ -23,11 +23,13 @@ const (
 const (
 	healthPath = "/v1/health"
 	readyPath  = "/v1/ready"
+	// webhookPath é pública porque o Mercado Pago não tem token: ele assina o aviso.
+	webhookPath = "/v1/webhooks/mercadopago"
 )
 
 // publicPaths é a lista fechada de caminhos que não exigem token (RN-01). Toda rota nova
 // nasce protegida.
-var publicPaths = []string{healthPath, readyPath}
+var publicPaths = []string{healthPath, readyPath, webhookPath}
 
 // IdentityKind diz quem é o dono do token.
 type IdentityKind string
