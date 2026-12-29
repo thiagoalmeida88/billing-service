@@ -10,6 +10,7 @@ import (
 
 	"github.com/thiagoalmeida88/billing-service/internal/domain/budget"
 	"github.com/thiagoalmeida88/billing-service/internal/domain/money"
+	"github.com/thiagoalmeida88/billing-service/internal/domain/payment"
 )
 
 // ReadinessChecker diz se o serviço consegue atender requisições.
@@ -113,4 +114,47 @@ type BudgetItemView struct {
 	Description    string
 	Quantity       int
 	UnitPriceCents money.Cents
+}
+
+// PaymentCases cobra o orçamento aprovado e consulta o pagamento (RF-01, RF-02).
+type PaymentCases interface {
+	// Create cobra o orçamento. Com a cobrança já criada, devolve a mesma e created false. O
+	// e-mail só passa pela memória, a caminho do gateway.
+	Create(ctx context.Context, actor Actor, budgetID uuid.UUID, email payment.Email) (view PaymentView, created bool, err error)
+	// Get devolve o pagamento pelo ID.
+	Get(ctx context.Context, actor Actor, id uuid.UUID) (PaymentView, error)
+	// GetByBudget devolve o pagamento do orçamento.
+	GetByBudget(ctx context.Context, actor Actor, budgetID uuid.UUID) (PaymentView, error)
+}
+
+// PaymentView é o pagamento visto de fora. Não traz o cliente nem a cobrança do gateway.
+type PaymentView struct {
+	ID            uuid.UUID
+	BudgetID      uuid.UUID
+	Status        payment.Status
+	FailureReason *payment.FailureReason
+	AmountCents   money.Cents
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	ApprovedAt    *time.Time // quando o Billing soube que o dinheiro entrou
+	FailedAt      *time.Time
+	RefundedAt    *time.Time
+	// Só preenchidos enquanto o cliente ainda deve pagar.
+	QRCode       string
+	QRCodeBase64 string
+	TicketURL    string
+}
+
+// PaymentNotifications recebe o aviso de que uma cobrança mudou (RF-03).
+type PaymentNotifications interface {
+	// Notify antecipa a conferência. Uma cobrança desconhecida não é erro.
+	Notify(ctx context.Context, chargeID string) error
+}
+
+// PaymentReconciler confere os pagamentos no gateway (RF-04 a RF-07).
+type PaymentReconciler interface {
+	// ReconcileDue confere os pagamentos agendados até não haver mais nenhum vencido.
+	ReconcileDue(ctx context.Context) (done int, err error)
+	// Reconcile confere um pagamento agora e devolve como ele ficou.
+	Reconcile(ctx context.Context, id uuid.UUID) (PaymentView, error)
 }
