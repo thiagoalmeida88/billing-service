@@ -17,8 +17,8 @@ Go · arquitetura hexagonal sem framework · `net/http` + oapi-codegen (OpenAPI 
 | `internal/domain/` | Regras de negócio puras (só stdlib) |
 | `internal/port/` | Interfaces: `incoming.go` (o que o serviço oferece) e `outgoing.go` (o que ele precisa) |
 | `internal/service/` | Casos de uso; implementam as portas de entrada |
-| `internal/adapter/primary/` | Quem chama o serviço: HTTP e, depois, consumidores de fila |
-| `internal/adapter/secondary/` | O que o serviço chama: Postgres e, depois, Mercado Pago e SQS |
+| `internal/adapter/primary/` | Quem chama o serviço: HTTP, a rotina que confere os pagamentos (`reconciler/`) e, depois, consumidores de fila |
+| `internal/adapter/secondary/` | O que o serviço chama: Postgres, Mercado Pago (`mercadopago/`), o simulador dele (`fakegateway/`) e, depois, SQS |
 | `internal/platform/` | Transversal: config, log, servidor HTTP, conexão com o banco |
 | `internal/bootstrap/` | Monta tudo (injeção por construtor, sem container) |
 | `api/openapi.yaml` | Contrato REST: a fonte da verdade |
@@ -66,12 +66,19 @@ Os alvos do Makefile são criados na task 1.0 da spec `001`:
 
 Só o BDD: `go test -tags integration -v ./test/bdd/`.
 
-Variáveis do orçamento:
+Variáveis do orçamento e do pagamento:
 
 | Variável | Padrão | Para quê |
 |---|---|---|
 | `BUDGET_VALIDITY` | `48h` | Validade de cada revisão, entre `1m` e `168h`. O `compose.yaml` não a repassa |
-| `DEV_ROUTES_ENABLED` | `false` | Liga as rotas `/v1/dev/*`, que criam orçamento e cancelam a OS no lugar dos eventos. **Nunca em produção** |
+| `DEV_ROUTES_ENABLED` | `false` | Liga as rotas `/v1/dev/*`, que criam orçamento, cancelam a OS no lugar dos eventos e simulam o pagamento. **Nunca em produção** |
+| `PAYMENT_GATEWAY` | nenhum | `fake` (simulador em memória, o do `compose.yaml`) ou `mercadopago`. Obrigatória no `serve` |
+| `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET` | nenhum | Segredos, obrigatórios com `mercadopago`. Nunca em código, exemplo ou log |
+| `MP_PIX_EXPIRATION` | `30m` | Validade do Pix, entre `30m` e `24h` |
+| `MP_SANDBOX_AUTO_APPROVE` | `false` | O *sandbox* aprova o Pix sozinho. **Nunca em produção** |
+| `REFUND_MAX_ATTEMPTS` | `10` | Tentativas de estorno, de 1 a 50 |
+
+Os testes nunca chamam o Mercado Pago. A conferência no *sandbox* é manual, pelo roteiro do `README.md`.
 
 ## Contexto do projeto
 

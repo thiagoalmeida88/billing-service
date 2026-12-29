@@ -68,13 +68,16 @@ linters:
             - pkg: github.com/thiagoalmeida88/billing-service/internal/bootstrap
               desc: só o main importa o bootstrap
         # Um adapter não importa outro. Cada adapter novo sai desta regra (com "!")
-        # e ganha a sua, como as duas abaixo.
+        # e ganha a sua, como as abaixo.
         adapter-others:
           list-mode: lax
           files:
             - "**/internal/adapter/**"
             - "!**/internal/adapter/primary/httpapi/**"
             - "!**/internal/adapter/secondary/postgres/**"
+            - "!**/internal/adapter/secondary/fakegateway/**"
+            - "!**/internal/adapter/secondary/mercadopago/**"
+            - "!**/internal/adapter/primary/reconciler/**"
           deny:
             - pkg: github.com/thiagoalmeida88/billing-service/internal/adapter
               desc: um adapter não importa outro
@@ -98,6 +101,43 @@ linters:
           deny:
             - pkg: github.com/thiagoalmeida88/billing-service/internal/adapter
               desc: um adapter não importa outro
+        adapter-fakegateway:
+          list-mode: lax
+          files:
+            - "**/internal/adapter/secondary/fakegateway/**"
+          allow:
+            - github.com/thiagoalmeida88/billing-service/internal/adapter/secondary/fakegateway
+          deny:
+            - pkg: github.com/thiagoalmeida88/billing-service/internal/adapter
+              desc: um adapter não importa outro
+        adapter-mercadopago:
+          list-mode: lax
+          files:
+            - "**/internal/adapter/secondary/mercadopago/**"
+          allow:
+            - github.com/thiagoalmeida88/billing-service/internal/adapter/secondary/mercadopago
+          deny:
+            - pkg: github.com/thiagoalmeida88/billing-service/internal/adapter
+              desc: um adapter não importa outro
+        adapter-reconciler:
+          list-mode: lax
+          files:
+            - "**/internal/adapter/primary/reconciler/**"
+          allow:
+            - github.com/thiagoalmeida88/billing-service/internal/adapter/primary/reconciler
+          deny:
+            - pkg: github.com/thiagoalmeida88/billing-service/internal/adapter
+              desc: um adapter não importa outro
+        mercadopago-libraries:
+          list-mode: lax
+          files:
+            - $all
+            - "!**/internal/adapter/secondary/mercadopago/**"
+          deny:
+            - pkg: github.com/mercadopago/sdk-go
+              desc: o SDK é detalhe do adapter mercadopago
+            - pkg: github.com/sony/gobreaker
+              desc: o circuit breaker é detalhe do adapter mercadopago
         platform:
           list-mode: lax
           files:

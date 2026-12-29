@@ -17,20 +17,37 @@ type Server struct {
 	budgets   port.BudgetQueries
 	decisions port.BudgetDecisions
 	events    port.ServiceOrderEvents
+	payments  port.PaymentCases
 	log       *slog.Logger
+
+	notifications port.PaymentNotifications
+	webhook       SignatureVerifier
+	simulator     PaymentSimulator
 }
 
 var _ StrictServerInterface = (*Server)(nil)
 
+// ServerDeps são as portas que o Server chama.
+type ServerDeps struct {
+	Readiness port.ReadinessChecker
+	Budgets   port.BudgetQueries
+	Decisions port.BudgetDecisions
+	Events    port.ServiceOrderEvents
+	Payments  port.PaymentCases
+	Log       *slog.Logger
+	// Notifications e Webhook recebem os avisos do Mercado Pago. Sem Webhook, a rota responde 404.
+	Notifications port.PaymentNotifications
+	Webhook       SignatureVerifier
+	// Simulator só existe com o simulador do Mercado Pago. Sem ele, a rota responde 404.
+	Simulator PaymentSimulator
+}
+
 // NewServer cria o Server.
-func NewServer(
-	readiness port.ReadinessChecker,
-	budgets port.BudgetQueries,
-	decisions port.BudgetDecisions,
-	events port.ServiceOrderEvents,
-	log *slog.Logger,
-) *Server {
-	return &Server{readiness: readiness, budgets: budgets, decisions: decisions, events: events, log: log}
+func NewServer(d ServerDeps) *Server {
+	return &Server{
+		readiness: d.Readiness, budgets: d.Budgets, decisions: d.Decisions, events: d.Events, payments: d.Payments, log: d.Log,
+		notifications: d.Notifications, webhook: d.Webhook, simulator: d.Simulator,
+	}
 }
 
 // GetHealth é a liveness probe: não consulta nenhuma dependência, para que uma falha

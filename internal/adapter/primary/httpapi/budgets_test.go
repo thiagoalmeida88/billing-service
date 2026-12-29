@@ -63,7 +63,9 @@ func budgetHandler(t *testing.T, fake *fakeBudgets) (http.Handler, func() string
 	t.Helper()
 
 	log, logs := jsonLogger()
-	h := httpapi.NewHandler(httpapi.NewServer(fakeReadinessChecker{}, fake, fake, fake, log), testAuth(), false, log)
+	h := httpapi.NewHandler(httpapi.NewServer(httpapi.ServerDeps{
+		Readiness: fakeReadinessChecker{}, Budgets: fake, Decisions: fake, Events: fake, Log: log,
+	}), testAuth(), false, log)
 
 	return h, logs.String
 }
@@ -276,7 +278,9 @@ func TestBudgetRoutesWithoutIdentity(t *testing.T) {
 
 	// Fora do Authenticate não há identidade: o Server falha fechado, sem chamar a porta.
 	fake := &fakeBudgets{view: pendingView()}
-	srv := httpapi.NewServer(fakeReadinessChecker{}, fake, fake, fake, slog.New(slog.DiscardHandler))
+	srv := httpapi.NewServer(httpapi.ServerDeps{
+		Readiness: fakeReadinessChecker{}, Budgets: fake, Decisions: fake, Events: fake, Log: slog.New(slog.DiscardHandler),
+	})
 	body := &httpapi.RejectBudgetJSONRequestBody{Reason: httpapi.NOTNOW}
 
 	_, getErr := srv.GetBudget(t.Context(), httpapi.GetBudgetRequestObject{BudgetId: budgetID})

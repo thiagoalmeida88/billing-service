@@ -41,3 +41,25 @@ type CanceledServiceOrder struct {
 	ServiceOrderID string
 	CanceledAt     time.Time
 }
+
+type Payment struct {
+	ID              uuid.UUID
+	BudgetID        uuid.UUID
+	AmountCents     int64
+	Status          string
+	FailureReason   *string
+	ChargeID        *string
+	ChargeAttempt   int32
+	QrCode          *string
+	QrCodeBase64    *string
+	TicketUrl       *string
+	ExpiresAt       *time.Time
+	RefundAttempts  int32
+	NextCheckAt     *time.Time
+	UndoRequestedAt *time.Time
+	CreatedAt       time.Time
+	ApprovedAt      *time.Time
+	FailedAt        *time.Time
+	RefundedAt      *time.Time
+	Version         int32
+}

@@ -38,25 +38,73 @@ func (e BudgetItemType) Valid() bool {
 
 // Defines values for BudgetStatus.
 const (
-	APPROVED        BudgetStatus = "APPROVED"
-	CANCELED        BudgetStatus = "CANCELED"
-	EXPIRED         BudgetStatus = "EXPIRED"
-	PENDINGAPPROVAL BudgetStatus = "PENDING_APPROVAL"
-	REJECTED        BudgetStatus = "REJECTED"
+	BudgetStatusAPPROVED        BudgetStatus = "APPROVED"
+	BudgetStatusCANCELED        BudgetStatus = "CANCELED"
+	BudgetStatusEXPIRED         BudgetStatus = "EXPIRED"
+	BudgetStatusPENDINGAPPROVAL BudgetStatus = "PENDING_APPROVAL"
+	BudgetStatusREJECTED        BudgetStatus = "REJECTED"
 )
 
 // Valid indicates whether the value is a known member of the BudgetStatus enum.
 func (e BudgetStatus) Valid() bool {
 	switch e {
-	case APPROVED:
+	case BudgetStatusAPPROVED:
 		return true
-	case CANCELED:
+	case BudgetStatusCANCELED:
 		return true
-	case EXPIRED:
+	case BudgetStatusEXPIRED:
 		return true
-	case PENDINGAPPROVAL:
+	case BudgetStatusPENDINGAPPROVAL:
 		return true
-	case REJECTED:
+	case BudgetStatusREJECTED:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PaymentFailureReason.
+const (
+	PaymentFailureReasonCANCELED PaymentFailureReason = "CANCELED"
+	PaymentFailureReasonEXPIRED  PaymentFailureReason = "EXPIRED"
+)
+
+// Valid indicates whether the value is a known member of the PaymentFailureReason enum.
+func (e PaymentFailureReason) Valid() bool {
+	switch e {
+	case PaymentFailureReasonCANCELED:
+		return true
+	case PaymentFailureReasonEXPIRED:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PaymentStatus.
+const (
+	PaymentStatusAPPROVED      PaymentStatus = "APPROVED"
+	PaymentStatusFAILED        PaymentStatus = "FAILED"
+	PaymentStatusPENDING       PaymentStatus = "PENDING"
+	PaymentStatusREFUNDED      PaymentStatus = "REFUNDED"
+	PaymentStatusREFUNDFAILED  PaymentStatus = "REFUND_FAILED"
+	PaymentStatusREFUNDPENDING PaymentStatus = "REFUND_PENDING"
+)
+
+// Valid indicates whether the value is a known member of the PaymentStatus enum.
+func (e PaymentStatus) Valid() bool {
+	switch e {
+	case PaymentStatusAPPROVED:
+		return true
+	case PaymentStatusFAILED:
+		return true
+	case PaymentStatusPENDING:
+		return true
+	case PaymentStatusREFUNDED:
+		return true
+	case PaymentStatusREFUNDFAILED:
+		return true
+	case PaymentStatusREFUNDPENDING:
 		return true
 	default:
 		return false
@@ -81,6 +129,27 @@ func (e RejectionReason) Valid() bool {
 	case OTHER:
 		return true
 	case PRICETOOHIGH:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SimulatePaymentRequestOutcome.
+const (
+	SimulatePaymentRequestOutcomeCANCELED SimulatePaymentRequestOutcome = "CANCELED"
+	SimulatePaymentRequestOutcomeEXPIRED  SimulatePaymentRequestOutcome = "EXPIRED"
+	SimulatePaymentRequestOutcomePAID     SimulatePaymentRequestOutcome = "PAID"
+)
+
+// Valid indicates whether the value is a known member of the SimulatePaymentRequestOutcome enum.
+func (e SimulatePaymentRequestOutcome) Valid() bool {
+	switch e {
+	case SimulatePaymentRequestOutcomeCANCELED:
+		return true
+	case SimulatePaymentRequestOutcomeEXPIRED:
+		return true
+	case SimulatePaymentRequestOutcomePAID:
 		return true
 	default:
 		return false
@@ -163,6 +232,16 @@ type CreateBudgetRequest struct {
 	ServiceOrderId ExternalId `json:"serviceOrderId"`
 }
 
+// CreatePaymentRequest defines model for CreatePaymentRequest.
+type CreatePaymentRequest struct {
+	BudgetId uuid.UUID `json:"budgetId"`
+
+	// PayerEmail E-mail do pagador. O serviço o repassa ao Mercado Pago e não o grava.
+	//
+	// Example: cliente@example.com
+	PayerEmail string `json:"payerEmail"`
+}
+
 // ExternalId ID de outro serviço.
 //
 // Example: os-1001
@@ -173,6 +252,52 @@ type HealthStatus struct {
 	// Status Example: ok
 	Status string `json:"status"`
 }
+
+// Payment O pagamento do orçamento. Não traz o cliente nem o e-mail do pagador.
+type Payment struct {
+	// AmountCents Valor cobrado, em centavos. É o total do orçamento.
+	AmountCents int64 `json:"amountCents"`
+
+	// ApprovedAt Quando o Billing soube que o dinheiro entrou, e não o instante do Pix.
+	ApprovedAt *time.Time `json:"approvedAt,omitempty"`
+	BudgetId   uuid.UUID  `json:"budgetId"`
+	CreatedAt  time.Time  `json:"createdAt"`
+
+	// ExpiresAt Até quando o Pix pode ser pago.
+	ExpiresAt     time.Time             `json:"expiresAt"`
+	FailedAt      *time.Time            `json:"failedAt,omitempty"`
+	FailureReason *PaymentFailureReason `json:"failureReason,omitempty"`
+	Id            uuid.UUID             `json:"id"`
+
+	// QrCode Pix copia e cola. Só enquanto o cliente ainda deve pagar.
+	QrCode *string `json:"qrCode,omitempty"`
+
+	// QrCodeBase64 Imagem PNG do QR, em base64. Só enquanto o cliente ainda deve pagar.
+	QrCodeBase64 *string    `json:"qrCodeBase64,omitempty"`
+	RefundedAt   *time.Time `json:"refundedAt,omitempty"`
+
+	// Status - `PENDING`: aguarda o pagamento.
+	// - `APPROVED`: pago.
+	// - `FAILED`: a cobrança venceu ou foi cancelada. O orçamento é cancelado junto.
+	// - `REFUND_PENDING`: a OS foi cancelada depois do pagamento, e o estorno está em andamento.
+	// - `REFUNDED`: estornado.
+	// - `REFUND_FAILED`: o estorno falhou em todas as tentativas e precisa de ação manual.
+	Status PaymentStatus `json:"status"`
+
+	// TicketUrl Página do Mercado Pago com o QR. Só enquanto o cliente ainda deve pagar.
+	TicketUrl *string `json:"ticketUrl,omitempty"`
+}
+
+// PaymentFailureReason defines model for PaymentFailureReason.
+type PaymentFailureReason string
+
+// PaymentStatus - `PENDING`: aguarda o pagamento.
+// - `APPROVED`: pago.
+// - `FAILED`: a cobrança venceu ou foi cancelada. O orçamento é cancelado junto.
+// - `REFUND_PENDING`: a OS foi cancelada depois do pagamento, e o estorno está em andamento.
+// - `REFUNDED`: estornado.
+// - `REFUND_FAILED`: o estorno falhou em todas as tentativas e precisa de ação manual.
+type PaymentStatus string
 
 // Problem Erro no formato da RFC 9457.
 type Problem struct {
@@ -196,8 +321,8 @@ type Problem struct {
 	// Example: Not Found
 	Title string `json:"title"`
 
-	// Type URI do tipo de erro. `about:blank` quando o status já diz tudo. Os conflitos do
-	// orçamento têm tipo próprio, como `/problems/budget-expired`.
+	// Type URI do tipo de erro. `about:blank` quando o status já diz tudo. Os conflitos
+	// têm tipo próprio, como `/problems/budget-expired`.
 	//
 	//
 	// Example: about:blank
@@ -212,8 +337,24 @@ type RejectRequest struct {
 // RejectionReason defines model for RejectionReason.
 type RejectionReason string
 
+// SimulatePaymentRequest defines model for SimulatePaymentRequest.
+type SimulatePaymentRequest struct {
+	// Outcome O que acontece com a cobrança aberta.
+	//
+	// Example: PAID
+	Outcome SimulatePaymentRequestOutcome `json:"outcome"`
+}
+
+// SimulatePaymentRequestOutcome O que acontece com a cobrança aberta.
+//
+// Example: PAID
+type SimulatePaymentRequestOutcome string
+
 // BudgetId defines model for BudgetId.
 type BudgetId = uuid.UUID
+
+// PaymentId defines model for PaymentId.
+type PaymentId = uuid.UUID
 
 // BadRequest Erro no formato da RFC 9457.
 type BadRequest = Problem
@@ -233,6 +374,9 @@ type InternalError = Problem
 // NotFound Erro no formato da RFC 9457.
 type NotFound = Problem
 
+// PaymentProviderUnavailable Erro no formato da RFC 9457.
+type PaymentProviderUnavailable = Problem
+
 // ServiceUnavailable Erro no formato da RFC 9457.
 type ServiceUnavailable = Problem
 
@@ -245,11 +389,35 @@ type GetCurrentBudgetParams struct {
 	ServiceOrderId ExternalId `form:"serviceOrderId" json:"serviceOrderId"`
 }
 
+// GetPaymentByBudgetParams defines parameters for GetPaymentByBudget.
+type GetPaymentByBudgetParams struct {
+	// BudgetId ID do orçamento (UUID).
+	BudgetId uuid.UUID `form:"budgetId" json:"budgetId"`
+}
+
+// ReceiveMercadoPagoWebhookParams defines parameters for ReceiveMercadoPagoWebhook.
+type ReceiveMercadoPagoWebhookParams struct {
+	// DataId ID da order. Faz parte da assinatura.
+	DataId *string `form:"data.id,omitempty" json:"data.id,omitempty"`
+
+	// XSignature Instante e HMAC do aviso, no formato `ts=...,v1=...`.
+	XSignature *string `json:"x-signature,omitempty"`
+
+	// XRequestId ID do aviso. Faz parte da assinatura.
+	XRequestId *string `json:"x-request-id,omitempty"`
+}
+
 // RejectBudgetJSONRequestBody defines body for RejectBudget for application/json ContentType.
 type RejectBudgetJSONRequestBody = RejectRequest
 
 // CreateDevBudgetJSONRequestBody defines body for CreateDevBudget for application/json ContentType.
 type CreateDevBudgetJSONRequestBody = CreateBudgetRequest
+
+// SimulateDevPaymentJSONRequestBody defines body for SimulateDevPayment for application/json ContentType.
+type SimulateDevPaymentJSONRequestBody = SimulatePaymentRequest
+
+// CreatePaymentJSONRequestBody defines body for CreatePayment for application/json ContentType.
+type CreatePaymentJSONRequestBody = CreatePaymentRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -268,15 +436,30 @@ type ServerInterface interface {
 	// CreateDevBudget Cria o orçamento de uma revisão da OS
 	// (POST /v1/dev/budgets)
 	CreateDevBudget(w http.ResponseWriter, r *http.Request)
+	// SimulateDevPayment Simula o que acontece com a cobrança
+	// (POST /v1/dev/payments/{paymentId}/simulate)
+	SimulateDevPayment(w http.ResponseWriter, r *http.Request, paymentId PaymentId)
 	// CancelDevServiceOrder Cancela a OS
 	// (POST /v1/dev/service-orders/{serviceOrderId}/cancel)
 	CancelDevServiceOrder(w http.ResponseWriter, r *http.Request, serviceOrderId ExternalId)
 	// GetHealth Liveness probe
 	// (GET /v1/health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
+	// GetPaymentByBudget Consulta o pagamento de um orçamento
+	// (GET /v1/payments)
+	GetPaymentByBudget(w http.ResponseWriter, r *http.Request, params GetPaymentByBudgetParams)
+	// CreatePayment Cobra o orçamento aprovado por Pix
+	// (POST /v1/payments)
+	CreatePayment(w http.ResponseWriter, r *http.Request)
+	// GetPayment Consulta um pagamento pelo ID
+	// (GET /v1/payments/{paymentId})
+	GetPayment(w http.ResponseWriter, r *http.Request, paymentId PaymentId)
 	// GetReady Readiness probe
 	// (GET /v1/ready)
 	GetReady(w http.ResponseWriter, r *http.Request)
+	// ReceiveMercadoPagoWebhook Recebe um aviso do Mercado Pago
+	// (POST /v1/webhooks/mercadopago)
+	ReceiveMercadoPagoWebhook(w http.ResponseWriter, r *http.Request, params ReceiveMercadoPagoWebhookParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -413,6 +596,32 @@ func (siw *ServerInterfaceWrapper) CreateDevBudget(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// SimulateDevPayment operation middleware
+func (siw *ServerInterfaceWrapper) SimulateDevPayment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "paymentId" -------------
+	var paymentId PaymentId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "paymentId", r.PathValue("paymentId"), &paymentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "paymentId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SimulateDevPayment(w, r, paymentId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CancelDevServiceOrder operation middleware
 func (siw *ServerInterfaceWrapper) CancelDevServiceOrder(w http.ResponseWriter, r *http.Request) {
 
@@ -453,11 +662,157 @@ func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// GetPaymentByBudget operation middleware
+func (siw *ServerInterfaceWrapper) GetPaymentByBudget(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetPaymentByBudgetParams
+
+	// ------------- Required query parameter "budgetId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "budgetId", r.URL.Query(), &params.BudgetId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "budgetId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "budgetId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPaymentByBudget(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePayment operation middleware
+func (siw *ServerInterfaceWrapper) CreatePayment(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePayment(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPayment operation middleware
+func (siw *ServerInterfaceWrapper) GetPayment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "paymentId" -------------
+	var paymentId PaymentId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "paymentId", r.PathValue("paymentId"), &paymentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "paymentId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPayment(w, r, paymentId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetReady operation middleware
 func (siw *ServerInterfaceWrapper) GetReady(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetReady(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReceiveMercadoPagoWebhook operation middleware
+func (siw *ServerInterfaceWrapper) ReceiveMercadoPagoWebhook(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReceiveMercadoPagoWebhookParams
+
+	// ------------- Optional query parameter "data.id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "data.id", r.URL.Query(), &params.DataId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "data.id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "data.id", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "x-signature" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("x-signature")]; found {
+		var XSignature string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "x-signature", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "x-signature", valueList[0], &XSignature, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "x-signature", Err: err})
+			return
+		}
+
+		params.XSignature = &XSignature
+
+	}
+
+	// ------------- Optional header parameter "x-request-id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("x-request-id")]; found {
+		var XRequestId string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "x-request-id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "x-request-id", valueList[0], &XRequestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "x-request-id", Err: err})
+			return
+		}
+
+		params.XRequestId = &XRequestId
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReceiveMercadoPagoWebhook(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -593,8 +948,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/budgets", wrapper.GetCurrentBudget)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/budgets/{budgetId}/approve", wrapper.ApproveBudget)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/budgets/{budgetId}/reject", wrapper.RejectBudget)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/payments", wrapper.GetPaymentByBudget)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/payments", wrapper.CreatePayment)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/payments/{paymentId}", wrapper.GetPayment)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/webhooks/mercadopago", wrapper.ReceiveMercadoPagoWebhook)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/dev/budgets", wrapper.CreateDevBudget)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/dev/service-orders/{serviceOrderId}/cancel", wrapper.CancelDevServiceOrder)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/dev/payments/{paymentId}/simulate", wrapper.SimulateDevPayment)
 
 	return m
 }
@@ -610,6 +970,15 @@ type ForbiddenApplicationProblemPlusJSONResponse Problem
 type InternalErrorApplicationProblemPlusJSONResponse Problem
 
 type NotFoundApplicationProblemPlusJSONResponse Problem
+
+type PaymentProviderUnavailableResponseHeaders struct {
+	RetryAfter *int
+}
+type PaymentProviderUnavailableApplicationProblemPlusJSONResponse struct {
+	Body Problem
+
+	Headers PaymentProviderUnavailableResponseHeaders
+}
 
 type ServiceUnavailableApplicationProblemPlusJSONResponse Problem
 
@@ -1272,6 +1641,150 @@ func (response CreateDevBudget500ApplicationProblemPlusJSONResponse) VisitCreate
 	return err
 }
 
+type SimulateDevPaymentRequestObject struct {
+	PaymentId PaymentId `json:"paymentId"`
+	Body      *SimulateDevPaymentJSONRequestBody
+}
+
+type SimulateDevPaymentResponseObject interface {
+	VisitSimulateDevPaymentResponse(w http.ResponseWriter) error
+}
+
+type SimulateDevPayment200JSONResponse Payment
+
+func (response SimulateDevPayment200JSONResponse) VisitSimulateDevPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SimulateDevPayment400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response SimulateDevPayment400ApplicationProblemPlusJSONResponse) VisitSimulateDevPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SimulateDevPayment401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response SimulateDevPayment401ApplicationProblemPlusJSONResponse) VisitSimulateDevPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SimulateDevPayment403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response SimulateDevPayment403ApplicationProblemPlusJSONResponse) VisitSimulateDevPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SimulateDevPayment404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response SimulateDevPayment404ApplicationProblemPlusJSONResponse) VisitSimulateDevPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SimulateDevPayment409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response SimulateDevPayment409ApplicationProblemPlusJSONResponse) VisitSimulateDevPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SimulateDevPayment413ApplicationProblemPlusJSONResponse struct {
+	ContentTooLargeApplicationProblemPlusJSONResponse
+}
+
+func (response SimulateDevPayment413ApplicationProblemPlusJSONResponse) VisitSimulateDevPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ContentTooLargeApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SimulateDevPayment500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response SimulateDevPayment500ApplicationProblemPlusJSONResponse) VisitSimulateDevPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CancelDevServiceOrderRequestObject struct {
 	ServiceOrderId ExternalId `json:"serviceOrderId"`
 }
@@ -1430,6 +1943,410 @@ func (response GetHealth500ApplicationProblemPlusJSONResponse) VisitGetHealthRes
 	return err
 }
 
+type GetPaymentByBudgetRequestObject struct {
+	Params GetPaymentByBudgetParams
+}
+
+type GetPaymentByBudgetResponseObject interface {
+	VisitGetPaymentByBudgetResponse(w http.ResponseWriter) error
+}
+
+type GetPaymentByBudget200JSONResponse Payment
+
+func (response GetPaymentByBudget200JSONResponse) VisitGetPaymentByBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPaymentByBudget400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetPaymentByBudget400ApplicationProblemPlusJSONResponse) VisitGetPaymentByBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPaymentByBudget401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPaymentByBudget401ApplicationProblemPlusJSONResponse) VisitGetPaymentByBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPaymentByBudget403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetPaymentByBudget403ApplicationProblemPlusJSONResponse) VisitGetPaymentByBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPaymentByBudget404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetPaymentByBudget404ApplicationProblemPlusJSONResponse) VisitGetPaymentByBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPaymentByBudget500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response GetPaymentByBudget500ApplicationProblemPlusJSONResponse) VisitGetPaymentByBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePaymentRequestObject struct {
+	Body *CreatePaymentJSONRequestBody
+}
+
+type CreatePaymentResponseObject interface {
+	VisitCreatePaymentResponse(w http.ResponseWriter) error
+}
+
+type CreatePayment200JSONResponse Payment
+
+func (response CreatePayment200JSONResponse) VisitCreatePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePayment201JSONResponse Payment
+
+func (response CreatePayment201JSONResponse) VisitCreatePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePayment400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreatePayment400ApplicationProblemPlusJSONResponse) VisitCreatePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePayment401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreatePayment401ApplicationProblemPlusJSONResponse) VisitCreatePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePayment403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CreatePayment403ApplicationProblemPlusJSONResponse) VisitCreatePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePayment404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response CreatePayment404ApplicationProblemPlusJSONResponse) VisitCreatePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePayment409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response CreatePayment409ApplicationProblemPlusJSONResponse) VisitCreatePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePayment413ApplicationProblemPlusJSONResponse struct {
+	ContentTooLargeApplicationProblemPlusJSONResponse
+}
+
+func (response CreatePayment413ApplicationProblemPlusJSONResponse) VisitCreatePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ContentTooLargeApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePayment500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response CreatePayment500ApplicationProblemPlusJSONResponse) VisitCreatePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePayment503ApplicationProblemPlusJSONResponse struct {
+	PaymentProviderUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response CreatePayment503ApplicationProblemPlusJSONResponse) VisitCreatePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPaymentRequestObject struct {
+	PaymentId PaymentId `json:"paymentId"`
+}
+
+type GetPaymentResponseObject interface {
+	VisitGetPaymentResponse(w http.ResponseWriter) error
+}
+
+type GetPayment200JSONResponse Payment
+
+func (response GetPayment200JSONResponse) VisitGetPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPayment400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetPayment400ApplicationProblemPlusJSONResponse) VisitGetPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPayment401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPayment401ApplicationProblemPlusJSONResponse) VisitGetPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPayment403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetPayment403ApplicationProblemPlusJSONResponse) VisitGetPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPayment404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetPayment404ApplicationProblemPlusJSONResponse) VisitGetPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPayment500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response GetPayment500ApplicationProblemPlusJSONResponse) VisitGetPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetReadyRequestObject struct {
 }
 
@@ -1483,6 +2400,84 @@ func (response GetReady503ApplicationProblemPlusJSONResponse) VisitGetReadyRespo
 	return err
 }
 
+type ReceiveMercadoPagoWebhookRequestObject struct {
+	Params ReceiveMercadoPagoWebhookParams
+}
+
+type ReceiveMercadoPagoWebhookResponseObject interface {
+	VisitReceiveMercadoPagoWebhookResponse(w http.ResponseWriter) error
+}
+
+type ReceiveMercadoPagoWebhook200Response struct {
+}
+
+func (response ReceiveMercadoPagoWebhook200Response) VisitReceiveMercadoPagoWebhookResponse(w http.ResponseWriter) error {
+	w.WriteHeader(200)
+	return nil
+}
+
+type ReceiveMercadoPagoWebhook400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ReceiveMercadoPagoWebhook400ApplicationProblemPlusJSONResponse) VisitReceiveMercadoPagoWebhookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReceiveMercadoPagoWebhook401ApplicationProblemPlusJSONResponse Problem
+
+func (response ReceiveMercadoPagoWebhook401ApplicationProblemPlusJSONResponse) VisitReceiveMercadoPagoWebhookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReceiveMercadoPagoWebhook404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response ReceiveMercadoPagoWebhook404ApplicationProblemPlusJSONResponse) VisitReceiveMercadoPagoWebhookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReceiveMercadoPagoWebhook500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response ReceiveMercadoPagoWebhook500ApplicationProblemPlusJSONResponse) VisitReceiveMercadoPagoWebhookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetCurrentBudget Consulta o orçamento atual de uma OS
@@ -1500,15 +2495,30 @@ type StrictServerInterface interface {
 	// CreateDevBudget Cria o orçamento de uma revisão da OS
 	// (POST /v1/dev/budgets)
 	CreateDevBudget(ctx context.Context, request CreateDevBudgetRequestObject) (CreateDevBudgetResponseObject, error)
+	// SimulateDevPayment Simula o que acontece com a cobrança
+	// (POST /v1/dev/payments/{paymentId}/simulate)
+	SimulateDevPayment(ctx context.Context, request SimulateDevPaymentRequestObject) (SimulateDevPaymentResponseObject, error)
 	// CancelDevServiceOrder Cancela a OS
 	// (POST /v1/dev/service-orders/{serviceOrderId}/cancel)
 	CancelDevServiceOrder(ctx context.Context, request CancelDevServiceOrderRequestObject) (CancelDevServiceOrderResponseObject, error)
 	// GetHealth Liveness probe
 	// (GET /v1/health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
+	// GetPaymentByBudget Consulta o pagamento de um orçamento
+	// (GET /v1/payments)
+	GetPaymentByBudget(ctx context.Context, request GetPaymentByBudgetRequestObject) (GetPaymentByBudgetResponseObject, error)
+	// CreatePayment Cobra o orçamento aprovado por Pix
+	// (POST /v1/payments)
+	CreatePayment(ctx context.Context, request CreatePaymentRequestObject) (CreatePaymentResponseObject, error)
+	// GetPayment Consulta um pagamento pelo ID
+	// (GET /v1/payments/{paymentId})
+	GetPayment(ctx context.Context, request GetPaymentRequestObject) (GetPaymentResponseObject, error)
 	// GetReady Readiness probe
 	// (GET /v1/ready)
 	GetReady(ctx context.Context, request GetReadyRequestObject) (GetReadyResponseObject, error)
+	// ReceiveMercadoPagoWebhook Recebe um aviso do Mercado Pago
+	// (POST /v1/webhooks/mercadopago)
+	ReceiveMercadoPagoWebhook(ctx context.Context, request ReceiveMercadoPagoWebhookRequestObject) (ReceiveMercadoPagoWebhookResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -1695,6 +2705,39 @@ func (sh *strictHandler) CreateDevBudget(w http.ResponseWriter, r *http.Request)
 	}
 }
 
+// SimulateDevPayment operation middleware
+func (sh *strictHandler) SimulateDevPayment(w http.ResponseWriter, r *http.Request, paymentId PaymentId) {
+	var request SimulateDevPaymentRequestObject
+
+	request.PaymentId = paymentId
+
+	var body SimulateDevPaymentJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SimulateDevPayment(ctx, request.(SimulateDevPaymentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SimulateDevPayment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SimulateDevPaymentResponseObject); ok {
+		if err := validResponse.VisitSimulateDevPaymentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CancelDevServiceOrder operation middleware
 func (sh *strictHandler) CancelDevServiceOrder(w http.ResponseWriter, r *http.Request, serviceOrderId ExternalId) {
 	var request CancelDevServiceOrderRequestObject
@@ -1745,6 +2788,89 @@ func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// GetPaymentByBudget operation middleware
+func (sh *strictHandler) GetPaymentByBudget(w http.ResponseWriter, r *http.Request, params GetPaymentByBudgetParams) {
+	var request GetPaymentByBudgetRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPaymentByBudget(ctx, request.(GetPaymentByBudgetRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPaymentByBudget")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPaymentByBudgetResponseObject); ok {
+		if err := validResponse.VisitGetPaymentByBudgetResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreatePayment operation middleware
+func (sh *strictHandler) CreatePayment(w http.ResponseWriter, r *http.Request) {
+	var request CreatePaymentRequestObject
+
+	var body CreatePaymentJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreatePayment(ctx, request.(CreatePaymentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePayment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePaymentResponseObject); ok {
+		if err := validResponse.VisitCreatePaymentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPayment operation middleware
+func (sh *strictHandler) GetPayment(w http.ResponseWriter, r *http.Request, paymentId PaymentId) {
+	var request GetPaymentRequestObject
+
+	request.PaymentId = paymentId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPayment(ctx, request.(GetPaymentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPayment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPaymentResponseObject); ok {
+		if err := validResponse.VisitGetPaymentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetReady operation middleware
 func (sh *strictHandler) GetReady(w http.ResponseWriter, r *http.Request) {
 	var request GetReadyRequestObject
@@ -1762,6 +2888,32 @@ func (sh *strictHandler) GetReady(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetReadyResponseObject); ok {
 		if err := validResponse.VisitGetReadyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReceiveMercadoPagoWebhook operation middleware
+func (sh *strictHandler) ReceiveMercadoPagoWebhook(w http.ResponseWriter, r *http.Request, params ReceiveMercadoPagoWebhookParams) {
+	var request ReceiveMercadoPagoWebhookRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ReceiveMercadoPagoWebhook(ctx, request.(ReceiveMercadoPagoWebhookRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReceiveMercadoPagoWebhook")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReceiveMercadoPagoWebhookResponseObject); ok {
+		if err := validResponse.VisitReceiveMercadoPagoWebhookResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -43,6 +43,15 @@ services:
       JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET (no mínimo 32 caracteres) no shell ou no .env}
       # Rotas /v1/dev/*, que fazem o papel dos eventos do OS Service. Desligadas por padrão.
       DEV_ROUTES_ENABLED: ${DEV_ROUTES_ENABLED:-false}
+      # fake é o simulador, em memória: reiniciar a API apaga as cobranças. Com mercadopago,
+      # os dois segredos abaixo são obrigatórios.
+      PAYMENT_GATEWAY: ${PAYMENT_GATEWAY:-fake}
+      MP_ACCESS_TOKEN: ${MP_ACCESS_TOKEN:-}
+      MP_WEBHOOK_SECRET: ${MP_WEBHOOK_SECRET:-}
+      MP_PIX_EXPIRATION: ${MP_PIX_EXPIRATION:-30m}
+      REFUND_MAX_ATTEMPTS: ${REFUND_MAX_ATTEMPTS:-10}
+      # Só no sandbox: faz o Mercado Pago aprovar o Pix sozinho.
+      MP_SANDBOX_AUTO_APPROVE: ${MP_SANDBOX_AUTO_APPROVE:-false}
     ports:
       # Só nesta máquina. Com API_PORT=0, o Docker escolhe uma porta livre.
       - "127.0.0.1:${API_PORT:-8080}:8080"

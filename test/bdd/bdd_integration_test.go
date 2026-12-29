@@ -28,6 +28,8 @@ import (
 
 	"github.com/thiagoalmeida88/billing-service/db"
 	"github.com/thiagoalmeida88/billing-service/internal/adapter/primary/httpapi"
+	"github.com/thiagoalmeida88/billing-service/internal/adapter/primary/reconciler"
+	"github.com/thiagoalmeida88/billing-service/internal/adapter/secondary/fakegateway"
 	"github.com/thiagoalmeida88/billing-service/internal/adapter/secondary/postgres"
 	"github.com/thiagoalmeida88/billing-service/internal/platform/database"
 	"github.com/thiagoalmeida88/billing-service/internal/port"
@@ -46,7 +48,7 @@ func TestBudgetFeatures(t *testing.T) {
 	pool := startDatabase(t)
 
 	suite := godog.TestSuite{
-		Name:                "orcamento",
+		Name:                "billing",
 		ScenarioInitializer: func(sc *godog.ScenarioContext) { initScenario(sc, pool) },
 		Options: &godog.Options{
 			Format:   "pretty",
@@ -91,10 +93,12 @@ type scenario struct {
 	// lê em outra goroutine.
 	ahead          atomic.Int64
 	serviceOrderID string
-	// customerID é o dono do orçamento; first é o orçamento criado no Contexto.
+	// customerID é o dono do orçamento; first é o orçamento criado no Contexto, ou a revisão
+	// que o cliente aprovou depois.
 	customerID string
 	first      budgetBody
 	last       reply
+	payment    paymentBody
 }
 
 type budgetBody struct {
@@ -134,19 +138,37 @@ func initScenario(sc *godog.ScenarioContext, pool *pgxpool.Pool) {
 
 	log := slog.New(slog.DiscardHandler)
 	store := postgres.NewBudgetStore(pool)
-	budgets := service.NewBudgets(store, store, s.now, uuid.NewV7, validity, log)
+	worker := reconciler.New(reconcileInterval, log)
+	budgets := service.NewBudgets(store, store, s.now, uuid.NewV7, validity, worker.Wake, log)
+	gateway, paymentStore := fakegateway.New(s.now, pixExpiration), postgres.NewPaymentStore(pool)
+	payments := service.NewPayments(service.PaymentsDeps{
+		Budgets: store, Payments: paymentStore, UoW: store, Gateway: gateway,
+		Now: s.now, NewID: uuid.NewV7, Log: log, Wake: worker.Wake, MaxRefundAttempts: 10,
+	})
 	readiness := service.NewReadiness(time.Second, postgres.NewPinger(pool))
 	// O Authenticate usa o relógio de verdade: adiantar o dos casos de uso não pode vencer
 	// os tokens.
 	auth := httpapi.AuthConfig{Secret: secret, Issuers: []string{issuer}, Now: time.Now}
 	server := httptest.NewServer(httpapi.NewHandler(
-		httpapi.NewServer(readiness, budgets, budgets, budgets, log), auth, true, log))
+		httpapi.NewServer(httpapi.ServerDeps{
+			Readiness: readiness, Budgets: budgets, Decisions: budgets, Events: budgets, Payments: payments, Log: log,
+			Simulator: simulator{gateway: gateway, payments: paymentStore, reconciler: payments},
+		}), auth, true, log))
 	s.url = server.URL
+
+	workerCtx, stopWorker := context.WithCancel(context.Background())
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		worker.Run(workerCtx, payments)
+	}()
 
 	// Devolve nil: o erro do passo já é do godog, e repeti-lo aqui o mostraria duas vezes,
 	// como falha do hook.
 	sc.After(func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
 		server.Close()
+		stopWorker()
+		<-workerDone
 
 		return ctx, nil
 	})
@@ -171,6 +193,7 @@ func initScenario(sc *godog.ScenarioContext, pool *pgxpool.Pool) {
 	sc.Step(`^o orçamento continua sendo o atual$`, s.budgetIsStillCurrent)
 	sc.Step(`^a revisão (\d+) está "([^"]+)" e vale (\d+) horas$`, s.revisionIs)
 	sc.Step(`^o orçamento da revisão 1 deixa de valer$`, s.firstRevisionNoLongerCounts)
+	s.paymentSteps(sc)
 }
 
 // now é o relógio dos casos de uso, com a precisão que o Postgres guarda.

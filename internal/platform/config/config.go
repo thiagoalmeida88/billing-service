@@ -24,6 +24,18 @@ const (
 	// cliente responder, e mais de uma semana segura a OS demais.
 	minBudgetValidity = time.Minute
 	maxBudgetValidity = 168 * time.Hour
+	// Limites da validade do Pix: o mínimo é o da documentação do Mercado Pago.
+	minPixExpiration = 30 * time.Minute
+	maxPixExpiration = 24 * time.Hour
+	// maxRefundAttempts é o teto das tentativas de estorno (RF-07).
+	maxRefundAttempts = 50
+)
+
+// Valores de PAYMENT_GATEWAY.
+const (
+	// GatewayFake é o simulador, que dispensa o Mercado Pago (RF-08).
+	GatewayFake        = "fake"
+	GatewayMercadoPago = "mercadopago"
 )
 
 const (
@@ -33,9 +45,15 @@ const (
 	envReadinessTimeout = "READINESS_TIMEOUT"
 	envShutdownTimeout  = "SHUTDOWN_TIMEOUT"
 	envBudgetValidity   = "BUDGET_VALIDITY"
+	envPaymentGateway   = "PAYMENT_GATEWAY"
+	envPixExpiration    = "MP_PIX_EXPIRATION"
+	envMPAccessToken    = "MP_ACCESS_TOKEN"
+	envMPWebhookSecret  = "MP_WEBHOOK_SECRET" //nolint:gosec // é o nome da variável, não o valor
+	envRefundAttempts   = "REFUND_MAX_ATTEMPTS"
 )
 
-// Config guarda a configuração do serviço. DatabaseURL e JWTSecret são segredos: nunca vão para o log.
+// Config guarda a configuração do serviço. DatabaseURL, JWTSecret, MPAccessToken e
+// MPWebhookSecret são segredos: nunca vão para o log.
 type Config struct {
 	DatabaseURL      string        `env:"DATABASE_URL,required,notEmpty"`
 	JWTSecret        string        `env:"JWT_SECRET,required,notEmpty"`
@@ -48,6 +66,16 @@ type Config struct {
 	// DevRoutesEnabled liga as rotas /v1/dev/*, que fazem o papel dos eventos do OS
 	// Service. Desligado por padrão: em produção, essas rotas não existem.
 	DevRoutesEnabled bool `env:"DEV_ROUTES_ENABLED" envDefault:"false"`
+	// PaymentGateway não tem padrão de propósito: esquecer a variável não pode fazer a
+	// produção cobrar de mentira.
+	PaymentGateway string        `env:"PAYMENT_GATEWAY,required,notEmpty"`
+	PixExpiration  time.Duration `env:"MP_PIX_EXPIRATION" envDefault:"30m"`
+	// Os dois segredos do Mercado Pago só são exigidos com ele ligado.
+	MPAccessToken   string `env:"MP_ACCESS_TOKEN"`
+	MPWebhookSecret string `env:"MP_WEBHOOK_SECRET"`
+	// MPSandboxAutoApprove faz o sandbox aprovar o Pix sozinho. Nunca em produção.
+	MPSandboxAutoApprove bool `env:"MP_SANDBOX_AUTO_APPROVE" envDefault:"false"`
+	RefundMaxAttempts    int  `env:"REFUND_MAX_ATTEMPTS" envDefault:"10"`
 }
 
 // problem liga um erro à variável que o causou.
@@ -170,6 +198,25 @@ func (c Config) validate() []problem {
 	}
 	if p, ok := budgetValidityProblem(c.BudgetValidity); !ok {
 		problems = append(problems, p)
+	}
+
+	switch c.PaymentGateway {
+	case GatewayFake:
+	case GatewayMercadoPago:
+		if strings.TrimSpace(c.MPAccessToken) == "" {
+			report(envMPAccessToken, "is required with %s", GatewayMercadoPago)
+		}
+		if strings.TrimSpace(c.MPWebhookSecret) == "" {
+			report(envMPWebhookSecret, "is required with %s", GatewayMercadoPago)
+		}
+	default:
+		report(envPaymentGateway, "must be %s or %s", GatewayMercadoPago, GatewayFake)
+	}
+	if c.RefundMaxAttempts < 1 || c.RefundMaxAttempts > maxRefundAttempts {
+		report(envRefundAttempts, "must be between 1 and %d", maxRefundAttempts)
+	}
+	if c.PixExpiration < minPixExpiration || c.PixExpiration > maxPixExpiration {
+		report(envPixExpiration, "must be between %s and %s", minPixExpiration, maxPixExpiration)
 	}
 
 	return problems
