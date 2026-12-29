@@ -9,7 +9,7 @@ CREATE TABLE payments (
         CHECK (status IN ('PENDING', 'APPROVED', 'FAILED', 'REFUND_PENDING', 'REFUNDED', 'REFUND_FAILED')),
     failure_reason    text        CHECK (failure_reason IN ('EXPIRED', 'CANCELED')),
     -- ID da order no Mercado Pago. Vazio enquanto a cobrança não existir.
-    charge_id         text        UNIQUE CHECK (charge_id <> ''),
+    charge_id         text        UNIQUE CHECK (length(charge_id) > 0),
     -- Entra na chave de idempotência da criação; só avança quando a tentativa anterior com
     -- certeza não vale mais.
     charge_attempt    integer     NOT NULL DEFAULT 1 CHECK (charge_attempt > 0),
